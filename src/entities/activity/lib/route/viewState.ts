@@ -23,16 +23,6 @@ const getIntroViewState = (target: IViewState): IViewState => {
   };
 };
 
-const viewStatesNearlyEqual = (left: IViewState, right: IViewState) =>
-  Math.abs(
-    finiteViewValue(left.longitude, 0) - finiteViewValue(right.longitude, 0)
-  ) < 0.0001 &&
-  Math.abs(
-    finiteViewValue(left.latitude, 0) - finiteViewValue(right.latitude, 0)
-  ) < 0.0001 &&
-  Math.abs(finiteViewValue(left.zoom, 0) - finiteViewValue(right.zoom, 0)) <
-    0.01;
-
 const getEventModalMapViewport = () => {
   const viewportWidth =
     typeof window === 'undefined'
@@ -83,9 +73,4 @@ const getEventModalViewState = (
   };
 };
 
-export {
-  getEventModalMapViewport,
-  getEventModalViewState,
-  getIntroViewState,
-  viewStatesNearlyEqual,
-};
+export { getEventModalMapViewport, getEventModalViewState, getIntroViewState };

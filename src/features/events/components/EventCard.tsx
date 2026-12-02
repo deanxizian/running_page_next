@@ -48,7 +48,11 @@ const EventCard = ({
     )}
     <span>{run.start_date_local.slice(0, 10)}</span>
     <strong>{activityTitleForRun(run)}</strong>
-    <small>{formatDuration(convertMovingTime2Sec(run.moving_time))}</small>
+    <small>
+      {run.elapsed_time
+        ? 'Elapsed ' + formatDuration(convertMovingTime2Sec(run.elapsed_time))
+        : 'Elapsed —'}
+    </small>
   </button>
 );
 

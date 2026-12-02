@@ -12,7 +12,11 @@ const latestRunFooterFor = (vm: HomeMetricsViewModel) => {
   }
 
   return {
-    text: lastRunTextFor(vm.latestRun.start_date_local),
+    text: lastRunTextFor(
+      vm.latestRun.start_time_utc_ms,
+      new Date(),
+      vm.latestRun.start_date_local
+    ),
     icon: 'calendar' as const,
   };
 };

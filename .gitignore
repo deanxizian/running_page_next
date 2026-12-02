@@ -20,3 +20,6 @@ playwright-report/
 
 run_page/data.db
 run_page/data.db.enc
+
+.local/
+/public/data/

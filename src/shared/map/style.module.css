@@ -12,7 +12,8 @@
 }
 
 .mapFrame :global(.maplibregl-ctrl-attrib) {
-  display: none !important;
+  font-size: 10px;
+  line-height: 15px;
 }
 
 .mapBaseShield {

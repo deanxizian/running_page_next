@@ -1,38 +1,16 @@
 const HOUR_IN_MS = 60 * 60 * 1000;
 const DAY_IN_MS = 24 * HOUR_IN_MS;
-const LOCAL_DATE_TIME_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
-
-const localDateFor = (value: string) => {
-  const match = value.match(LOCAL_DATE_TIME_PATTERN);
-  if (!match) {
-    return null;
+const lastRunTextFor = (
+  utcMs: number | undefined,
+  now = new Date(),
+  localDate = ''
+) => {
+  if (utcMs === undefined || !Number.isFinite(utcMs)) {
+    return localDate
+      ? 'last run on ' + localDate.slice(0, 10)
+      : 'last run recently';
   }
-
-  const [, year, month, day, hour, minute, second] = match.map(Number);
-  const date = new Date(year, month - 1, day, hour, minute, second);
-
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day ||
-    date.getHours() !== hour ||
-    date.getMinutes() !== minute ||
-    date.getSeconds() !== second
-  ) {
-    return null;
-  }
-
-  return date;
-};
-
-const lastRunTextFor = (localDate: string, now = new Date()) => {
-  const runDate = localDateFor(localDate);
-  if (!runDate) {
-    return 'last run recently';
-  }
-
-  const elapsedMs = Math.max(0, now.getTime() - runDate.getTime());
+  const elapsedMs = Math.max(0, now.getTime() - utcMs);
   if (elapsedMs < DAY_IN_MS) {
     const hoursAgo = Math.floor(elapsedMs / HOUR_IN_MS);
 

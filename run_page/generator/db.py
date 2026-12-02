@@ -1,9 +1,9 @@
 import datetime
-import logging
+import hashlib
+import json
 import os
-import time
+from pathlib import Path
 
-from geopy.geocoders import Nominatim
 from sqlalchemy import (
     Column,
     Float,
@@ -16,17 +16,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-logger = logging.getLogger(__name__)
+from .privacy import public_location_for
 
 
 class Base(DeclarativeBase):
     pass
 
-
-NOMINATIM_USER_AGENT = os.getenv("NOMINATIM_USER_AGENT", "running_page_next")
-g = Nominatim(user_agent=NOMINATIM_USER_AGENT)
-_geocode_cache = {}
-_geocode_requests_disabled = False
 
 _WEATHER_INPUT_FIELDS = (
     "start_date_local",
@@ -41,6 +36,7 @@ PUBLIC_ACTIVITY_KEYS = [
     "name",
     "distance",
     "moving_time",
+    "elapsed_time",
     "workout_type",
     "start_date_local",
     "location_country",
@@ -74,12 +70,14 @@ class Activity(Base):
     moving_time = Column(Interval)
     elapsed_time = Column(Interval)
     type = Column(String)
+    visibility = Column(String)
     workout_type = Column(Integer)
     start_date = Column(String)
     start_date_local = Column(String)
     location_country = Column(String)
     summary_polyline = Column(String)
     weather_temperature = Column(Float)
+    weather_fingerprint = Column(String)
     average_heartrate = Column(Float)
     average_speed = Column(Float)
     elevation_gain = Column(Float)
@@ -95,71 +93,12 @@ class Activity(Base):
             else:
                 out[key] = attr
 
+        instant = datetime.datetime.fromisoformat(self.start_date)
+        if instant.tzinfo is not None:
+            out["start_time_utc_ms"] = int(instant.timestamp() * 1000)
         out.update(activity_date_fields(out["start_date_local"]))
 
         return out
-
-
-def reset_geocode_state():
-    global _geocode_requests_disabled
-
-    _geocode_cache.clear()
-    _geocode_requests_disabled = False
-
-
-def resolve_location_country(run_activity, current_location=None, force_refresh=False):
-    global _geocode_requests_disabled
-
-    strava_location = getattr(run_activity, "location_country", "") or ""
-    if (
-        not force_refresh
-        and current_location
-        and current_location != "China"
-        and strava_location in ("", "China")
-    ):
-        return current_location
-
-    location_country = strava_location or current_location or ""
-    fallback_location = current_location or strava_location or ""
-    start_point = getattr(run_activity, "start_latlng", None)
-    should_reverse_geocode = start_point and (
-        force_refresh or not location_country or location_country == "China"
-    )
-
-    if not should_reverse_geocode:
-        return fallback_location if force_refresh else location_country
-
-    if _geocode_requests_disabled:
-        return fallback_location
-
-    cache_key = (round(start_point.lat, 4), round(start_point.lon, 4))
-    if cache_key in _geocode_cache:
-        return _geocode_cache[cache_key] or fallback_location
-
-    for attempt in range(2):
-        try:
-            time.sleep(1)
-            result = g.reverse(
-                f"{start_point.lat}, {start_point.lon}",
-                language="zh-CN",
-                timeout=15,
-            )
-            resolved_location = str(result) if result else None
-            _geocode_cache[cache_key] = resolved_location
-            return resolved_location or fallback_location
-        except Exception as exc:
-            logger.warning(
-                "Reverse geocode failed for %s,%s on attempt %s: %s",
-                start_point.lat,
-                start_point.lon,
-                attempt + 1,
-                exc,
-            )
-
-    _geocode_cache[cache_key] = None
-    _geocode_requests_disabled = True
-    logger.warning("Reverse geocoding disabled for the remainder of this sync")
-    return fallback_location
 
 
 def _model_value(value):
@@ -199,6 +138,7 @@ def _activity_fields(run_activity):
         current_elevation_gain = getattr(run_activity, "elevation_gain", None)
 
     return {
+        "visibility": getattr(run_activity, "visibility", None),
         "name": run_activity.name,
         "distance": float(run_activity.distance),
         "moving_time": _duration_value(run_activity.moving_time),
@@ -224,13 +164,21 @@ def _activity_fields(run_activity):
     }
 
 
-def update_or_create_activity(session, run_activity, refresh_locations=False):
+def update_or_create_activity(
+    session, run_activity, locations, refresh_locations=False
+):
     created = False
     activity = session.query(Activity).filter_by(run_id=int(run_activity.id)).first()
     activity_fields = _activity_fields(run_activity)
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            [activity_fields[key] for key in _WEATHER_INPUT_FIELDS], default=str
+        ).encode()
+    ).hexdigest()
+    activity_fields["weather_fingerprint"] = fingerprint
 
     if not activity:
-        location_country = resolve_location_country(run_activity)
+        location_country = locations.resolve(run_activity)
 
         activity = Activity(
             run_id=run_activity.id,
@@ -241,12 +189,16 @@ def update_or_create_activity(session, run_activity, refresh_locations=False):
         created = True
     else:
         current_location = activity.location_country
-        weather_inputs_changed = any(
-            getattr(activity, field_name) != activity_fields[field_name]
-            for field_name in _WEATHER_INPUT_FIELDS
+        weather_inputs_changed = (
+            activity.weather_fingerprint != fingerprint
+            if activity.weather_fingerprint
+            else any(
+                getattr(activity, field_name) != activity_fields[field_name]
+                for field_name in _WEATHER_INPUT_FIELDS
+            )
         )
         if refresh_locations or not current_location or current_location == "China":
-            location_country = resolve_location_country(
+            location_country = locations.resolve(
                 run_activity,
                 current_location,
                 force_refresh=refresh_locations,
@@ -282,6 +234,9 @@ def add_missing_columns(engine, model):
 
 
 def init_db(db_path):
+    if str(db_path) != ":memory:":
+        Path(db_path).touch(mode=0o600, exist_ok=True)
+        os.chmod(db_path, 0o600)
     engine = create_engine(
         f"sqlite:///{db_path}", connect_args={"check_same_thread": False}
     )
@@ -295,3 +250,23 @@ def init_db(db_path):
     # apply the changes
     session.commit()
     return session
+
+
+def write_enrichment_cache(session, path):
+    """Start a fresh SQLite file so even its free pages contain no raw tracks."""
+    if path.exists():
+        raise FileExistsError("Enrichment cache destination must be new")
+    target = init_db(path)
+    try:
+        for row in session.query(Activity).filter(Activity.visibility == "everyone"):
+            target.add(
+                Activity(
+                    run_id=row.run_id,
+                    location_country=public_location_for(row.location_country),
+                    weather_temperature=row.weather_temperature,
+                    weather_fingerprint=row.weather_fingerprint,
+                )
+            )
+        target.commit()
+    finally:
+        target.close()

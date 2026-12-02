@@ -18,7 +18,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isString = (value: unknown) => typeof value === 'string';
 
-const isNumber = (value: unknown) =>
+const isNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
 const isNullableNumber = (value: unknown) => value === null || isNumber(value);
@@ -26,6 +26,17 @@ const isNullableNumber = (value: unknown) => value === null || isNumber(value);
 const isOptionalNullableNumber = (value: unknown) =>
   value === undefined || isNullableNumber(value);
 
+const duration =
+  /^(?:(?:[1-9]\d*) days?, )?(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?$/;
+const allowedFields = new Set<string>([
+  ...REQUIRED_ACTIVITY_FIELDS,
+  'start_time_utc_ms',
+  'elapsed_time',
+  'location_country',
+  'average_heartrate',
+  'weather_temperature',
+  'elevation_gain',
+]);
 const isNullableInteger = (value: unknown) =>
   value === null || (isNumber(value) && Number.isInteger(value));
 
@@ -90,10 +101,19 @@ const isActivity = (value: unknown): value is Activity => {
 
   return (
     REQUIRED_ACTIVITY_FIELDS.every((field) => field in value) &&
+    Object.keys(value).every((field) => allowedFields.has(field)) &&
     isNumber(value.run_id) &&
+    Number.isSafeInteger(value.run_id) &&
+    value.run_id > 0 &&
     isString(value.name) &&
     isNumber(value.distance) &&
+    value.distance >= 0 &&
     isString(value.moving_time) &&
+    duration.test(value.moving_time) &&
+    (value.elapsed_time == null ||
+      (isString(value.elapsed_time) && duration.test(value.elapsed_time))) &&
+    (value.start_time_utc_ms === undefined ||
+      Number.isSafeInteger(value.start_time_utc_ms)) &&
     isNullableInteger(value.workout_type) &&
     isString(value.start_date_local) &&
     isNumber(value.start_time_local_ms) &&
@@ -101,11 +121,13 @@ const isActivity = (value: unknown): value is Activity => {
     isString(value.year_key) &&
     hasConsistentLocalStartFields(value) &&
     isNullableString(value.location_country) &&
-    isNullableString(value.summary_polyline) &&
     isOptionalNullableNumber(value.weather_temperature) &&
     isNullableNumber(value.average_heartrate) &&
     isNullableNumber(value.elevation_gain) &&
-    isNumber(value.average_speed)
+    (value.elevation_gain == null || Number(value.elevation_gain) >= 0) &&
+    (value.average_heartrate == null || Number(value.average_heartrate) >= 0) &&
+    isNumber(value.average_speed) &&
+    value.average_speed >= 0
   );
 };
 

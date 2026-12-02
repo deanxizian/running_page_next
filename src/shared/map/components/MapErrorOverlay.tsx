@@ -2,12 +2,15 @@ import styles from '../style.module.css';
 
 type MapErrorOverlayProps = {
   message: string;
+  onRetry: () => void;
 };
 
-const MapErrorOverlay = ({ message }: MapErrorOverlayProps) => (
+const MapErrorOverlay = ({ message, onRetry }: MapErrorOverlayProps) => (
   <div className={styles.mapErrorNotification}>
     <span>{message}</span>
-    <button onClick={() => window.location.reload()}>Reload Page</button>
+    <button type="button" onClick={onRetry}>
+      重试地图
+    </button>
   </div>
 );
 

@@ -24,6 +24,20 @@ def valid_activity():
 
 
 class ValidateActivityTests(unittest.TestCase):
+    def test_public_allowlist_unique_ids_ranges_and_duration(self):
+        row = valid_activity()
+        for field, value in (
+            ("run_id", -2),
+            ("distance", -1),
+            ("moving_time", "broken"),
+            ("elapsed_time", "0:69:00"),
+            ("secret_note", "private"),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate_public_data([{**row, field: value}], {}, {})
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            validate_public_data([row, row], {}, {})
+
     def test_accepts_complete_activity(self):
         validate_activity(valid_activity(), 0)
 

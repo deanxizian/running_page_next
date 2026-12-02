@@ -6,6 +6,8 @@ const raceActivity = {
   name: 'Fixture Half Marathon',
   distance: 21_100,
   moving_time: '2:00:00',
+  elapsed_time: '2:04:00',
+  start_time_utc_ms: Date.UTC(2026, 6, 20),
   workout_type: 1,
   start_date_local: '2026-07-20 08:00:00',
   start_time_local_ms: Date.UTC(2026, 6, 20, 8, 0, 0),
@@ -29,6 +31,7 @@ const recentActivity = {
   ...regularActivity,
   run_id: 990003,
   name: 'Fixture Recent Run',
+  start_time_utc_ms: Date.UTC(2026, 7, 31, 0, 0),
   start_date_local: '2026-08-31 08:00:00',
   start_time_local_ms: Date.UTC(2026, 7, 31, 8, 0, 0),
   month_key: '2026-08',
@@ -36,33 +39,28 @@ const recentActivity = {
 };
 const raceRoute = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
 
-const fulfillJsonModule = async (
-  page: Page,
-  fileName: string,
-  value: unknown
-) => {
-  await page.route(
-    new RegExp(`/src/static/${fileName.replace('.', '\\.')}(?:\\?.*)?$`),
-    (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/javascript',
-        body: `export default ${JSON.stringify(value)};`,
-      })
-  );
-};
-
+const revision = 'a'.repeat(64);
 const useEventFixture = async (
   page: Page,
   activities: Array<Record<string, unknown>> = [raceActivity]
 ) => {
-  await fulfillJsonModule(page, 'activities.json', activities);
-  await fulfillJsonModule(
-    page,
-    'event_routes.json',
-    activities.some((activity) => activity.run_id === raceActivity.run_id)
-      ? { [raceActivity.run_id]: raceRoute }
-      : {}
+  const routes = activities.some(
+    (activity) => activity.run_id === raceActivity.run_id
+  )
+    ? { [raceActivity.run_id]: raceRoute }
+    : {};
+  await page.route('**/data/activities.json', (route) =>
+    route.fulfill({
+      json: {
+        activities,
+        revision,
+        checked_at: '2026-12-01T12:00:00Z',
+        changed_at: '2026-12-01T12:00:00Z',
+      },
+    })
+  );
+  await page.route('**/data/routes/**', (route) =>
+    route.fulfill({ json: routes })
   );
 };
 
@@ -73,6 +71,9 @@ const routeCases = [
 ];
 
 test.describe('app smoke', () => {
+  test.beforeEach(async ({ page }) => {
+    await useEventFixture(page);
+  });
   for (const { path, navLabel } of routeCases) {
     test(`${path} renders`, async ({ page }) => {
       await page.goto(path);
@@ -93,8 +94,8 @@ test.describe('app smoke', () => {
   test('shows hours when the latest run was less than one day ago', async ({
     page,
   }) => {
-    await page.clock.setFixedTime(new Date(2026, 7, 31, 18, 30, 0));
-    await fulfillJsonModule(page, 'activities.json', [recentActivity]);
+    await page.clock.setFixedTime(new Date('2026-08-31T10:30:00Z'));
+    await useEventFixture(page, [recentActivity]);
 
     await page.goto('/');
 
@@ -119,7 +120,10 @@ test.describe('app smoke', () => {
     await page.goto('/');
 
     await expect(page.locator('.maplibregl-map').first()).toBeVisible();
-    await expect(page.locator('.maplibregl-ctrl-attrib')).toBeHidden();
+    await expect(page.getByRole('link', { name: 'CARTO' })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'OpenStreetMap' })
+    ).toBeVisible();
     await expect(page.locator('.mapboxgl-map')).toHaveCount(0);
     expect(mapMetadataRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -149,19 +153,47 @@ test.describe('app smoke', () => {
     expect(reusedCanvas).toBe(true);
   });
 
-  test('preloads the event map without mounting it', async ({ page }) => {
-    await useEventFixture(page);
-    const mapModuleRequest = page.waitForRequest((request) =>
-      request.url().includes('/src/shared/map/RunMap.tsx')
-    );
-
+  test('loads the event map only when opening a race', async ({ page }) => {
+    const modules: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/src/shared/map/RunMap.tsx'))
+        modules.push(request.url());
+    });
     await page.goto('/events');
-    await mapModuleRequest;
-
-    await expect(page.locator('[data-event-id]').first()).toBeVisible();
-    await expect(page.locator('.maplibregl-map')).toHaveCount(0);
+    const card = page.locator('[data-event-id]').first();
+    await expect(card).toBeVisible();
+    expect(modules).toEqual([]);
+    await card.click();
+    await expect(page.getByRole('dialog').locator('canvas')).toBeVisible();
+    expect(modules.length).toBeGreaterThan(0);
   });
 
+  test('keeps the dashboard usable when a route shard fails and retries it locally', async ({
+    page,
+  }) => {
+    let fail = true;
+    await page.route('**/data/routes/*/2026.json', (route) =>
+      fail ? route.abort() : route.fulfill({ json: {} })
+    );
+    await page.goto('/');
+    await expect(page.getByText(raceActivity.name).first()).toBeVisible();
+    const retry = page.getByRole('button', { name: '重试路线' });
+    await expect(retry).toBeVisible();
+    fail = false;
+    await retry.click();
+    await expect(retry).toBeHidden();
+  });
+  test('allows keyboard navigation across heatmap dates', async ({ page }) => {
+    await page.goto('/heatmap');
+    const first = page.locator('[data-heat-key][tabindex="0"]').first();
+    await first.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('[data-heat-key]:focus')).toHaveAttribute(
+      'data-heat-key',
+      '2026-01-08'
+    );
+    await expect(page.locator('[data-heat-key][tabindex="0"]')).toHaveCount(1);
+  });
   test('events modal opens and closes with Escape', async ({ page }) => {
     await useEventFixture(page);
     await page.goto('/events');
@@ -179,7 +211,9 @@ test.describe('app smoke', () => {
     await expect(dialog.getByText('Elevation:')).toBeVisible();
     await expect(dialog.getByText('Avg. HR:')).toBeVisible();
     await page.keyboard.press('Tab');
-    await expect(dialog).toBeFocused();
+    await expect(
+      dialog.getByRole('button', { name: '关闭赛事详情' })
+    ).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(firstEvent).toBeFocused();
@@ -222,7 +256,7 @@ test.describe('app smoke', () => {
   }) => {
     const routeRequests: string[] = [];
     page.on('request', (request) => {
-      if (request.url().includes('/src/static/activity_routes.json')) {
+      if (/\/data\/routes\/[^/]+\/\d{4}\.json/.test(request.url())) {
         routeRequests.push(request.url());
       }
     });

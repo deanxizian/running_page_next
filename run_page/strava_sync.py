@@ -1,109 +1,116 @@
 import argparse
+import fcntl
+import json
 import logging
 import os
+import subprocess
+import tempfile
+import time
 from pathlib import Path
 
-from config import (
-    ACTIVITY_ROUTES_JSON_FILE,
-    EVENT_ROUTES_JSON_FILE,
-    JSON_FILE,
-    SQL_FILE,
-)
+from config import DATA_DIR, SQL_FILE, TOKEN_FILE
 from generator import Generator
-from public_data import split_public_activities, write_json
+from generator.db import write_enrichment_cache
+from public_data import publish_snapshot
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
+logger = logging.getLogger(__name__)
 
 
-def write_private_text(path: str, value: str):
-    output_path = Path(path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    file_descriptor = os.open(
-        output_path,
-        os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-        0o600,
+def write_private_text(path, value):
+    output = Path(path)
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=output.parent, delete=False) as temp:
+        try:
+            temp.write(value)
+            temp.flush()
+            os.fsync(temp.fileno())
+            os.replace(temp.name, output)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
+def persist_token(output, previous, token, repository):
+    write_private_text(output, token)
+    if not repository or token == previous:
+        return
+    for attempt in range(5):
+        result = subprocess.run(
+            [
+                "gh",
+                "secret",
+                "set",
+                "STRAVA_CLIENT_REFRESH_TOKEN",
+                "--repo",
+                repository,
+            ],
+            input=token,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode == 0:
+            return
+        if attempt < 4:
+            time.sleep(2**attempt)
+    raise RuntimeError("Could not persist rotated Strava credential in GitHub")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Publish explicitly public Strava runs"
     )
-    os.fchmod(file_descriptor, 0o600)
-    with os.fdopen(file_descriptor, "w") as output_file:
-        output_file.write(value)
-
-
-def run_strava_sync(
-    client_id: str,
-    client_secret: str,
-    refresh_token: str,
-    sync_types: list[str] | None = None,
-    only_run: bool = False,
-    force: bool = False,
-    refresh_locations: bool = False,
-    refresh_token_output: str | None = None,
-):
-    sync_types = sync_types or []
-    generator = Generator(SQL_FILE)
-    generator.set_strava_config(client_id, client_secret, refresh_token)
-    # judge sync types is only running or not
-    if not only_run and len(sync_types) == 1 and sync_types[0] == "running":
-        only_run = True
-    # if you want to refresh data change False to True
-    generator.only_run = only_run
-    latest_refresh_token = generator.sync(
-        force,
-        refresh_locations=refresh_locations,
-        on_token_refreshed=(
-            lambda token: (
-                write_private_text(refresh_token_output, token)
-                if refresh_token_output
-                else None
+    parser.add_argument("--refresh-locations", action="store_true")
+    parser.add_argument("--refresh-token-output", type=Path, default=TOKEN_FILE)
+    parser.add_argument("--previous-status", type=Path)
+    parser.add_argument("--cache-output", type=Path)
+    parser.add_argument(
+        "--github-repository", help="Persist a rotated token to this repository"
+    )
+    options = parser.parse_args()
+    token_path = options.refresh_token_output
+    token_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    # Serialize local readers and writers before reading the latest credential.
+    with (token_path.parent / (token_path.name + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        token = (
+            token_path.read_text().strip()
+            if token_path.is_file()
+            else os.environ["STRAVA_CLIENT_REFRESH_TOKEN"]
+        )
+        generator = Generator(SQL_FILE)
+        try:
+            generator.set_strava_config(
+                os.environ["STRAVA_CLIENT_ID"],
+                os.environ["STRAVA_CLIENT_SECRET"],
+                token,
             )
-        ),
-    )
-
-    generator.enrich_race_weather()
-    activities_list = generator.load()
-    activity_metadata, activity_routes, event_routes = split_public_activities(
-        activities_list
-    )
-    write_json(JSON_FILE, activity_metadata)
-    write_json(ACTIVITY_ROUTES_JSON_FILE, activity_routes)
-    write_json(EVENT_ROUTES_JSON_FILE, event_routes)
-
-    return latest_refresh_token
+            generator.sync(
+                refresh_locations=options.refresh_locations,
+                on_token_refreshed=lambda new: persist_token(
+                    token_path, token, new, options.github_repository
+                ),
+            )
+            generator.enrich_race_weather()
+            source = options.previous_status or DATA_DIR / "status.json"
+            previous = (
+                json.loads(source.read_text())
+                if source.is_file() and source.stat().st_size
+                else {}
+            )
+            publish_snapshot(DATA_DIR, generator.load(), previous)
+            if options.cache_output:
+                write_enrichment_cache(generator.session, options.cache_output)
+        finally:
+            generator.session.close()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("client_id", help="strava client id")
-    parser.add_argument("client_secret", help="strava client secret")
-    parser.add_argument("refresh_token", help="strava refresh token")
-    parser.add_argument(
-        "--only-run",
-        dest="only_run",
-        action="store_true",
-        help="if is only for running",
-    )
-    parser.add_argument(
-        "--force",
-        dest="force",
-        action="store_true",
-        help="sync all available Strava activities instead of recent activities only",
-    )
-    parser.add_argument(
-        "--refresh-locations",
-        dest="refresh_locations",
-        action="store_true",
-        help="refresh location_country for existing activities",
-    )
-    parser.add_argument(
-        "--refresh-token-output",
-        help="write the rotated refresh token to a permission-restricted file",
-    )
-    options = parser.parse_args()
-    run_strava_sync(
-        options.client_id,
-        options.client_secret,
-        options.refresh_token,
-        only_run=options.only_run,
-        force=options.force,
-        refresh_locations=options.refresh_locations,
-        refresh_token_output=options.refresh_token_output,
-    )
+    logging.basicConfig(level=logging.INFO)
+    # Libraries can log response bodies and request URLs containing coordinates.
+    for library in ("stravalib", "urllib3", "geopy"):
+        logging.getLogger(library).setLevel(logging.CRITICAL)
+    try:
+        main()
+    except Exception as exc:
+        logger.error("Strava sync did not publish a snapshot (%s)", type(exc).__name__)
+        raise SystemExit(1) from None

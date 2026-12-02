@@ -1,12 +1,6 @@
-import os
+from pathlib import Path
 
-# getting content root directory
-current = os.path.dirname(os.path.realpath(__file__))
-parent = os.path.dirname(current)
-
-SQL_FILE = os.path.join(parent, "run_page", "data.db")
-JSON_FILE = os.path.join(parent, "src", "static", "activities.json")
-ACTIVITY_ROUTES_JSON_FILE = os.path.join(
-    parent, "src", "static", "activity_routes.json"
-)
-EVENT_ROUTES_JSON_FILE = os.path.join(parent, "src", "static", "event_routes.json")
+ROOT = Path(__file__).resolve().parents[1]
+SQL_FILE = ROOT / "run_page" / "data.db"
+TOKEN_FILE = ROOT / ".local" / "strava-refresh-token"
+DATA_DIR = ROOT / "public" / "data"

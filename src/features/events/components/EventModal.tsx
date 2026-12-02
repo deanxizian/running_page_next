@@ -47,10 +47,10 @@ const EventModal = ({
       primary: true,
     },
     {
-      label: 'Time:',
-      value: formatDuration(
-        convertMovingTime2Sec(vm.selectedEvent.moving_time)
-      ),
+      label: 'Elapsed time:',
+      value: vm.selectedEvent.elapsed_time
+        ? formatDuration(convertMovingTime2Sec(vm.selectedEvent.elapsed_time))
+        : '—',
       primary: true,
     },
     {
@@ -153,6 +153,14 @@ const EventModal = ({
         aria-labelledby={vm.titleId}
         tabIndex={-1}
       >
+        <button
+          type="button"
+          className={styles.modalClose}
+          onClick={onClose}
+          aria-label="关闭赛事详情"
+        >
+          ×
+        </button>
         <small>{vm.selectedEvent.start_date_local.slice(0, 10)}</small>
         <strong id={vm.titleId}>{activityTitleForRun(vm.selectedEvent)}</strong>
         <dl className={styles.eventModalMetrics}>

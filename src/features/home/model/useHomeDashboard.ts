@@ -1,3 +1,5 @@
+import { useRoutes } from '@/entities/activity/hooks/useActivities';
+import { attachActivityRoutes } from '@/entities/activity/data/activityRoutes';
 import { useEffect, useMemo, useReducer } from 'react';
 import type { Activity } from '@/entities/activity/model/types';
 import type { ActivityGroups } from '@/entities/activity/lib/group';
@@ -26,6 +28,7 @@ import type { HomeDashboardViewModel } from './types';
 import { useTodayDateKey } from '@/shared/hooks/useTodayDateKey';
 
 type UseHomeDashboardParams = {
+  revision: string;
   years: string[];
   thisYear: string;
   sortedActivities: Activity[];
@@ -37,6 +40,7 @@ type UseHomeDashboardParams = {
 };
 
 const useHomeDashboard = ({
+  revision,
   years,
   thisYear,
   sortedActivities,
@@ -123,14 +127,35 @@ const useHomeDashboard = ({
   );
   const eventSummary = eventSummaryFor(
     periodRuns.currentYearRuns,
-    sortedActivities,
-    latestRun
+    sortedActivities
+  );
+  const mapYears = state.selectedRun
+    ? [state.selectedRun.year_key]
+    : state.yearFilter === 'All'
+      ? years
+      : [state.yearFilter];
+  const {
+    value: routes,
+    error: routeError,
+    retry: retryRoutes,
+  } = useRoutes(
+    revision,
+    [...mapYears, state.calendarMonth.slice(0, 4)].filter((year) =>
+      years.includes(year)
+    )
   );
   const mapRuns = useMemo(
-    () => (state.selectedRun ? [state.selectedRun] : displayedActivities),
-    [displayedActivities, state.selectedRun]
+    () =>
+      attachActivityRoutes(
+        state.selectedRun ? [state.selectedRun] : displayedActivities,
+        routes ?? {}
+      ),
+    [displayedActivities, routes, state.selectedRun]
   );
-  const mapFocus = useRunMapFocus(mapRuns, state.selectedRun);
+  const mapFocus = useRunMapFocus(
+    mapRuns,
+    state.selectedRun ? mapRuns[0] : null
+  );
   const calendar = useMemo(
     () => calendarFor(activityGroups, state.calendarMonth),
     [activityGroups, state.calendarMonth]
@@ -177,6 +202,8 @@ const useHomeDashboard = ({
       ...interactions.eventSummary,
     },
     map: {
+      routeError: Boolean(routeError),
+      retryRoutes,
       viewState: mapFocus.viewState,
       selectedGeoData: mapFocus.selectedGeoData,
       setMapViewState: mapFocus.setMapViewState,
@@ -192,6 +219,7 @@ const useHomeDashboard = ({
       selectedRun: state.selectedRun,
     },
     calendar: {
+      routes: routes ?? {},
       calendarMonth: state.calendarMonth,
       calendar,
       previousCalendarMonth,
