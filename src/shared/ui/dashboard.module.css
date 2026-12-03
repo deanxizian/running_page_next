@@ -123,6 +123,11 @@
   padding: clamp(86px, 8vw, 96px) clamp(16px, 3vw, 24px) 38px;
 }
 
+.pendingMain {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
 .dashboardGrid {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(360px, 1.95fr);
@@ -1398,7 +1403,6 @@
   .activityTable {
     --activity-edge-pad: 14px;
     --activity-col-gap: 15px;
-    --activity-columns: 104px minmax(0, 1fr) 88px 88px 66px 42px;
     width: 640px;
     min-width: 640px;
     margin-left: 0;
@@ -1414,11 +1418,6 @@
   .activityTable td span {
     margin-left: 2px;
     font-size: 11.5px;
-  }
-
-  .activityTable td:nth-child(2) {
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   .activityTable .activityDateCell span {
