@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import ReactMap, { Layer, Source } from '@vis.gl/react-maplibre';
 import maplibregl from 'maplibre-gl';
@@ -59,7 +59,8 @@ const RunMap = ({
     resetBaseStyleReadiness,
     scheduleBaseStyleRefresh,
   } = useMapStyleSoftening();
-  const { mapError, reportMapError } = useMapError();
+  const [attempt, setAttempt] = useState(0);
+  const { mapError, reportMapError, clearMapError } = useMapError();
   const { handleMapLoad, mapRef, mapRefCallback } = useMapLifecycle({
     clearStyleRefresh,
     finalizeBaseStyle,
@@ -106,6 +107,16 @@ const RunMap = ({
   return (
     <div className={styles.mapFrame} style={frameStyle}>
       <ReactMap
+        key={attempt}
+        onSourceData={(event) => {
+          if (
+            event.sourceId !== 'data' &&
+            (event.sourceDataType === 'content' ||
+              (event.isSourceLoaded && event.sourceDataType === 'idle'))
+          )
+            clearMapError();
+        }}
+        onError={reportMapError}
         mapLib={maplibregl}
         initialViewState={viewState}
         style={mapStyle}
@@ -114,7 +125,7 @@ const RunMap = ({
         interactive={false}
         cooperativeGestures={false}
         attributionControl={false}
-        reuseMaps
+        reuseMaps={attempt === 0}
         validateStyle={false}
         renderWorldCopies={false}
         onLoad={handleMapLoad}
@@ -146,7 +157,15 @@ const RunMap = ({
           isBaseStyleReady ? styles.mapBaseShieldHidden : ''
         }`}
       />
-      {mapError && <MapErrorOverlay message={mapError} />}
+      {mapError && (
+        <MapErrorOverlay
+          message={mapError}
+          onRetry={() => {
+            clearMapError();
+            setAttempt((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 };

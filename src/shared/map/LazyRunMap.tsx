@@ -1,38 +1,44 @@
-import { lazy, Suspense } from 'react';
-import type { CSSProperties } from 'react';
+import { Component, lazy, Suspense } from 'react';
 import type { RunMapProps } from './RunMap';
+import { MapErrorOverlay } from './components/MapErrorOverlay';
 import { DEFAULT_MAP_HEIGHT } from './lib/bounds';
 
-let runMapModuleRequest: ReturnType<typeof importRunMap> | null = null;
+const importRunMap = () => import('./RunMap');
+const loadMap = () => lazy(importRunMap);
+const InitialMap = loadMap();
 
-function importRunMap() {
-  return import('./RunMap');
+export function preloadRunMap() {
+  // A failed preload is handled by the boundary when the map mounts.
+  void importRunMap().catch(() => undefined);
 }
 
-const loadRunMap = () => {
-  runMapModuleRequest ??= importRunMap();
-  return runMapModuleRequest;
-};
+class LazyRunMap extends Component<RunMapProps> {
+  state = { failed: false, Map: InitialMap };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
 
-const preloadRunMap = () => {
-  void loadRunMap();
-};
-
-const RunMap = lazy(loadRunMap);
-
-const fallbackStyleFor = (height: RunMapProps['height']): CSSProperties => ({
-  width: '100%',
-  height: height ?? DEFAULT_MAP_HEIGHT,
-  maxWidth: '100%',
-});
-
-const LazyRunMap = (props: RunMapProps) => (
-  <Suspense
-    fallback={<div aria-hidden="true" style={fallbackStyleFor(props.height)} />}
-  >
-    <RunMap {...props} />
-  </Suspense>
-);
-
-export { preloadRunMap };
+  render() {
+    const { Map, failed } = this.state;
+    const style = {
+      position: 'relative' as const,
+      width: '100%',
+      height: this.props.height ?? DEFAULT_MAP_HEIGHT,
+    };
+    if (failed)
+      return (
+        <div style={style}>
+          <MapErrorOverlay
+            message="地图组件暂时无法加载。"
+            onRetry={() => this.setState({ failed: false, Map: loadMap() })}
+          />
+        </div>
+      );
+    return (
+      <Suspense fallback={<div aria-hidden="true" style={style} />}>
+        <Map {...this.props} />
+      </Suspense>
+    );
+  }
+}
 export default LazyRunMap;

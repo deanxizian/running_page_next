@@ -6,6 +6,7 @@ import styles from '@/shared/ui/dashboard.module.css';
 
 const CalendarCell = ({
   cell,
+  routes,
   cellKey,
   selectedRun,
   previewedCalendarKey,
@@ -14,6 +15,7 @@ const CalendarCell = ({
   onToggleRun,
 }: {
   cell: CalendarCellViewModel;
+  routes: Readonly<Record<string, string>>;
   cellKey: string;
   selectedRun: Activity | null;
   previewedCalendarKey: string | null;
@@ -63,7 +65,13 @@ const CalendarCell = ({
         }
       }}
     >
-      {calendarRun ? <RouteSpark run={calendarRun} /> : <span />}
+      {calendarRun ? (
+        <RouteSpark
+          run={{ ...calendarRun, summary_polyline: routes[calendarRun.run_id] }}
+        />
+      ) : (
+        <span />
+      )}
       {cell.runs.length ? (
         <span className={styles.calendarHoverMeta}>
           <strong>{cell.day}日</strong>

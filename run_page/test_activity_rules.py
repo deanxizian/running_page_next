@@ -1,10 +1,18 @@
+import json
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from activity_rules import is_race_event
 
 
 class RaceEventRuleTests(unittest.TestCase):
+    def test_shared_race_boundaries(self):
+        cases = Path(__file__).resolve().parents[1] / "tests/fixtures/race-cases.json"
+        for row in json.loads(cases.read_text()):
+            with self.subTest(row=row):
+                self.assertEqual(is_race_event(row), row["event"])
+
     def test_strava_race_attribute_is_authoritative(self):
         activity = SimpleNamespace(
             workout_type=1,

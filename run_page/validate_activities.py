@@ -24,6 +24,8 @@ REQUIRED_FIELDS = {
 }
 
 OPTIONAL_FIELDS = {
+    "start_time_utc_ms": int,
+    "elapsed_time": (str, type(None)),
     "location_country": (str, type(None)),
     "weather_temperature": (int, float, type(None)),
 }
@@ -78,6 +80,9 @@ def validate_activity(activity, index):
             f"activity[{index}] contains route fields reserved for route data: {fields}"
         )
 
+    if activity.keys() - REQUIRED_FIELDS.keys() - OPTIONAL_FIELDS.keys():
+        raise ValueError(f"activity[{index}] contains fields outside the public schema")
+
     for field, expected_type in REQUIRED_FIELDS.items():
         if field not in activity:
             raise ValueError(f"activity[{index}] missing required field {field}")
@@ -102,6 +107,19 @@ def validate_activity(activity, index):
             and not is_finite_number(activity[field])
         ):
             raise ValueError(f"activity[{index}].{field} must be finite")
+
+    if not 0 < activity["run_id"] < 2**53:
+        raise ValueError(f"activity[{index}].run_id must be a positive safe integer")
+    for field in ("distance", "average_speed", "elevation_gain", "average_heartrate"):
+        if activity.get(field) is not None and activity[field] < 0:
+            raise ValueError(f"activity[{index}].{field} must be nonnegative")
+    for field in ("moving_time", "elapsed_time"):
+        if activity.get(field) is not None and not re.fullmatch(
+            r"(?:[1-9]\d* days?, )?(?:[01]?\d|2[0-3]):[0-5]\d:"
+            r"[0-5]\d(?:\.\d{1,6})?",
+            activity[field],
+        ):
+            raise ValueError(f"activity[{index}].{field} is not a valid duration")
 
     if activity.get("weather_temperature") is not None and not is_race_event(activity):
         raise ValueError(
@@ -180,6 +198,9 @@ def validate_public_data(activities, activity_routes, event_routes):
     for index, activity in enumerate(activities):
         validate_activity(activity, index)
 
+    if len({activity["run_id"] for activity in activities}) != len(activities):
+        raise ValueError("duplicate activity IDs")
+
     activities_by_id = {str(activity["run_id"]): activity for activity in activities}
     activity_route_keys = validate_route_map(
         activity_routes,
@@ -207,15 +228,17 @@ def validate_public_data(activities, activity_routes, event_routes):
 
 
 def main():
-    if len(sys.argv) != 4:
-        raise SystemExit(
-            "usage: validate_activities.py "
-            "<activities.json> <activity_routes.json> <event_routes.json>"
-        )
+    if len(sys.argv) == 2:
+        from public_data import read_snapshot
 
-    activities = json.loads(Path(sys.argv[1]).read_text())
-    activity_routes = json.loads(Path(sys.argv[2]).read_text())
-    event_routes = json.loads(Path(sys.argv[3]).read_text())
+        activities, activity_routes, event_routes = read_snapshot(sys.argv[1])
+    elif len(sys.argv) == 4:
+        activities, activity_routes, event_routes = (
+            json.loads(Path(arg).read_text()) for arg in sys.argv[1:]
+        )
+    else:
+        raise SystemExit("usage: validate_activities.py <snapshot-directory>")
+
     validate_public_data(activities, activity_routes, event_routes)
 
     print(

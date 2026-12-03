@@ -10,14 +10,20 @@
     <script>
       (function () {
         const basePath = '%BASE_URL%';
-        const redirect = sessionStorage.getItem('redirect');
+        const key = basePath + 'spa-redirect';
+        const redirect = sessionStorage.getItem(key);
         if (redirect) {
-          sessionStorage.removeItem('redirect');
+          sessionStorage.removeItem(key);
+          const url = new URL(redirect, location.origin);
           if (
-            redirect !== basePath + '/' &&
-            redirect !== basePath + '/index.html'
+            url.origin === location.origin &&
+            url.pathname.startsWith(basePath)
           ) {
-            window.history.pushState(null, '', redirect);
+            history.replaceState(
+              null,
+              '',
+              url.pathname + url.search + url.hash
+            );
           }
         }
       })();

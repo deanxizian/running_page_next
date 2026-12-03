@@ -22,7 +22,7 @@ import {
 } from './eventSelectors';
 
 const useEventsPage = (sortedActivities: Activity[]) => {
-  const [selectedEvent, setSelectedEvent] = useState<Activity | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [eventModalMapViewport, setEventModalMapViewport] = useState(
     getEventModalMapViewport
   );
@@ -38,6 +38,8 @@ const useEventsPage = (sortedActivities: Activity[]) => {
   );
   const groupedEvents = useMemo(() => groupedEventsFor(eventRuns), [eventRuns]);
   const eventPbLabels = useMemo(() => eventPbLabelsFor(eventRuns), [eventRuns]);
+  const selectedEvent =
+    eventRuns.find((run) => run.run_id === selectedId) ?? null;
   const isEventModalOpen = selectedEvent !== null;
 
   useBodyScrollLock(isEventModalOpen);
@@ -55,7 +57,7 @@ const useEventsPage = (sortedActivities: Activity[]) => {
     (run: Activity) => {
       clearEventCardPreview();
       modalClosing.resetClosing();
-      setSelectedEvent(run);
+      setSelectedId(run.run_id);
     },
     [clearEventCardPreview, modalClosing]
   );
@@ -64,7 +66,7 @@ const useEventsPage = (sortedActivities: Activity[]) => {
       return;
     }
 
-    modalClosing.startClosing(() => setSelectedEvent(null));
+    modalClosing.startClosing(() => setSelectedId(null));
   }, [modalClosing, selectedEvent]);
   const previewEventCardAtPoint = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {

@@ -25,7 +25,7 @@ const EventSummaryCard = ({
     <span className={styles.latestFinish}>
       <span>Latest Finish</span>
       <strong>
-        {vm.latestEvent ? activityTitleForRun(vm.latestEvent) : '-'}
+        {vm.latestEvent ? activityTitleForRun(vm.latestEvent) : '暂无赛事'}
       </strong>
       <small>
         {vm.latestEvent

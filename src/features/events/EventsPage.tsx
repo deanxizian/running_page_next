@@ -1,33 +1,34 @@
-import { useEffect, useMemo } from 'react';
-import { useDashboardData } from '@/app/DashboardLayout';
-import {
-  attachActivityRoutes,
-  parseActivityRoutes,
-} from '@/entities/activity/data/activityRoutes';
-import { preloadRunMap } from '@/shared/map/LazyRunMap';
+import { useMemo } from 'react';
+import { useDashboardData, useDashboardRoutes } from '@/app/DashboardLayout';
+import { attachActivityRoutes } from '@/entities/activity/data/activityRoutes';
 import EventList from './components/EventList';
 import EventModal from './components/EventModal';
 import { useEventsPage } from './model/useEventsPage';
 import sharedStyles from '@/shared/ui/dashboard.module.css';
 import styles from '@/features/events/events.module.css';
-import rawEventRoutes from '@/static/event_routes.json';
-
-const eventRoutes = parseActivityRoutes(rawEventRoutes);
-
 const EventsPage = () => {
   const { activitySnapshot } = useDashboardData();
+  const { value: eventRoutes, error, retry } = useDashboardRoutes(['events']);
   const activitiesWithEventRoutes = useMemo(
-    () => attachActivityRoutes(activitySnapshot.sortedActivities, eventRoutes),
-    [activitySnapshot.sortedActivities]
+    () =>
+      attachActivityRoutes(
+        activitySnapshot.sortedActivities,
+        eventRoutes ?? {}
+      ),
+    [activitySnapshot.sortedActivities, eventRoutes]
   );
   const eventsPage = useEventsPage(activitiesWithEventRoutes);
 
-  useEffect(() => {
-    preloadRunMap();
-  }, []);
-
   return (
     <main className={`${sharedStyles.main} ${styles.eventsMain}`}>
+      {error && (
+        <div role="status">
+          赛事路线暂时无法加载。{' '}
+          <button type="button" onClick={retry}>
+            重试路线
+          </button>
+        </div>
+      )}
       <EventList
         eventPbLabels={eventsPage.eventList.eventPbLabels}
         groupedEvents={eventsPage.eventList.groupedEvents}

@@ -6,6 +6,8 @@ const raceActivity = {
   name: 'Fixture Half Marathon',
   distance: 21_100,
   moving_time: '2:00:00',
+  elapsed_time: '2:04:00',
+  start_time_utc_ms: Date.UTC(2026, 6, 20),
   workout_type: 1,
   start_date_local: '2026-07-20 08:00:00',
   start_time_local_ms: Date.UTC(2026, 6, 20, 8, 0, 0),
@@ -29,6 +31,7 @@ const recentActivity = {
   ...regularActivity,
   run_id: 990003,
   name: 'Fixture Recent Run',
+  start_time_utc_ms: Date.UTC(2026, 7, 31, 0, 0),
   start_date_local: '2026-08-31 08:00:00',
   start_time_local_ms: Date.UTC(2026, 7, 31, 8, 0, 0),
   month_key: '2026-08',
@@ -36,44 +39,43 @@ const recentActivity = {
 };
 const raceRoute = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
 
-const fulfillJsonModule = async (
-  page: Page,
-  fileName: string,
-  value: unknown
-) => {
-  await page.route(
-    new RegExp(`/src/static/${fileName.replace('.', '\\.')}(?:\\?.*)?$`),
-    (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/javascript',
-        body: `export default ${JSON.stringify(value)};`,
-      })
-  );
-};
-
+const revision = 'a'.repeat(64);
 const useEventFixture = async (
   page: Page,
-  activities: Array<Record<string, unknown>> = [raceActivity]
+  activities: Array<Record<string, unknown>> = [raceActivity],
+  snapshotRevision = revision
 ) => {
-  await fulfillJsonModule(page, 'activities.json', activities);
-  await fulfillJsonModule(
-    page,
-    'event_routes.json',
-    activities.some((activity) => activity.run_id === raceActivity.run_id)
-      ? { [raceActivity.run_id]: raceRoute }
-      : {}
+  const routes = activities.some(
+    (activity) => activity.run_id === raceActivity.run_id
+  )
+    ? { [raceActivity.run_id]: raceRoute }
+    : {};
+  await page.route('**/data/activities.json', (route) =>
+    route.fulfill({
+      json: {
+        activities,
+        revision: snapshotRevision,
+        checked_at: '2026-12-01T12:00:00Z',
+        changed_at: '2026-12-01T12:00:00Z',
+      },
+    })
+  );
+  await page.route('**/data/routes/**', (route) =>
+    route.fulfill({ json: routes })
   );
 };
 
 const routeCases = [
-  { path: '/', navLabel: '首页' },
-  { path: '/heatmap', navLabel: '热力图' },
-  { path: '/events', navLabel: '赛事记录' },
+  { path: '/', navLabel: '首页', content: '#events' },
+  { path: '/heatmap', navLabel: '热力图', content: '[data-heat-key]' },
+  { path: '/events', navLabel: '赛事记录', content: '[data-event-id]' },
 ];
 
 test.describe('app smoke', () => {
-  for (const { path, navLabel } of routeCases) {
+  test.beforeEach(async ({ page }) => {
+    await useEventFixture(page);
+  });
+  for (const { path, navLabel, content } of routeCases) {
     test(`${path} renders`, async ({ page }) => {
       await page.goto(path);
 
@@ -81,6 +83,10 @@ test.describe('app smoke', () => {
         page.getByRole('link', { name: /Running Page/ })
       ).toBeVisible();
       await expect(page.getByRole('link', { name: navLabel })).toBeVisible();
+      await expect(page.locator(content).first()).toBeVisible();
+      await expect(page.locator('footer')).toHaveText(
+        /^© \d{4} Running Page\. All kilometers counted\.$/
+      );
     });
   }
 
@@ -93,8 +99,8 @@ test.describe('app smoke', () => {
   test('shows hours when the latest run was less than one day ago', async ({
     page,
   }) => {
-    await page.clock.setFixedTime(new Date(2026, 7, 31, 18, 30, 0));
-    await fulfillJsonModule(page, 'activities.json', [recentActivity]);
+    await page.clock.setFixedTime(new Date('2026-08-31T10:30:00Z'));
+    await useEventFixture(page, [recentActivity]);
 
     await page.goto('/');
 
@@ -125,6 +131,56 @@ test.describe('app smoke', () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test('preloads the home map and waits for routes before mounting it', async ({
+    page,
+  }) => {
+    let releaseRoutes!: () => void;
+    const holdRoutes = new Promise<void>((resolve) => {
+      releaseRoutes = resolve;
+    });
+    await page.route('**/data/routes/*/2026.json', async (route) => {
+      await holdRoutes;
+      await route.fallback();
+    });
+    const renderer = page.waitForResponse((response) =>
+      response.url().includes('/src/shared/map/RunMap.tsx')
+    );
+    const shard = page.waitForRequest('**/data/routes/*/2026.json');
+    const panel = page.locator('#map-panel');
+    try {
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await Promise.all([renderer, shard]);
+      await expect(panel).toBeVisible();
+      await expect(panel.locator('canvas')).toHaveCount(0);
+    } finally {
+      releaseRoutes();
+    }
+    await expect(panel.locator('canvas')).toBeVisible();
+  });
+
+  test('shows the full race name on the mobile homepage', async ({ page }) => {
+    const name = '城市滨河公园半程马拉松';
+    await page.setViewportSize({ width: 390, height: 844 });
+    await useEventFixture(page, [{ ...raceActivity, name }]);
+    await page.goto('/');
+    await page.getByText(name, { exact: true }).first().waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+    for (const section of ['#events', '#activity-log']) {
+      const title = page.locator(section).getByText(name, { exact: true });
+      await expect(title).toBeVisible();
+      const fitsOnOneLine = await title.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return (
+          element.scrollWidth <= element.clientWidth &&
+          range.getClientRects().length === 1
+        );
+      });
+      expect(fitsOnOneLine).toBe(true);
+    }
+  });
+
   test('reuses the map canvas when navigating away and back', async ({
     page,
   }) => {
@@ -149,25 +205,89 @@ test.describe('app smoke', () => {
     expect(reusedCanvas).toBe(true);
   });
 
-  test('preloads the event map without mounting it', async ({ page }) => {
-    await useEventFixture(page);
-    const mapModuleRequest = page.waitForRequest((request) =>
-      request.url().includes('/src/shared/map/RunMap.tsx')
-    );
-
+  test('loads the event map only when opening a race', async ({ page }) => {
+    const modules: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/src/shared/map/RunMap.tsx'))
+        modules.push(request.url());
+    });
     await page.goto('/events');
-    await mapModuleRequest;
-
-    await expect(page.locator('[data-event-id]').first()).toBeVisible();
-    await expect(page.locator('.maplibregl-map')).toHaveCount(0);
+    const card = page.locator('[data-event-id]').first();
+    await expect(card).toBeVisible();
+    expect(modules).toEqual([]);
+    await card.click();
+    await expect(page.getByRole('dialog').locator('canvas')).toBeVisible();
+    expect(modules.length).toBeGreaterThan(0);
   });
 
+  test('keeps the dashboard usable when a route shard fails and retries it locally', async ({
+    page,
+  }) => {
+    let fail = true;
+    await page.route('**/data/routes/*/2026.json', (route) =>
+      fail ? route.abort() : route.fulfill({ json: {} })
+    );
+    await page.goto('/');
+    await expect(page.getByText(raceActivity.name).first()).toBeVisible();
+    const retry = page.getByRole('button', { name: '重试路线' });
+    await expect(retry).toBeVisible();
+    fail = false;
+    await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(page.locator('#map-panel canvas')).toBeVisible();
+  });
+  test('recovers withdrawn activities and routes after a new publication', async ({
+    page,
+  }) => {
+    await page.goto('/heatmap');
+    await expect(page.locator('[data-heat-key]').first()).toBeVisible();
+
+    const nextRevision = 'b'.repeat(64);
+    const newRace = {
+      ...raceActivity,
+      run_id: 990004,
+      name: 'New public race',
+    };
+    await useEventFixture(page, [newRace], nextRevision);
+    await page.route(`**/data/routes/${revision}/events.json`, (route) =>
+      route.fulfill({ status: 404 })
+    );
+
+    await page.getByRole('link', { name: '赛事记录' }).click();
+    const retry = page.getByRole('button', { name: '重试路线' });
+    await expect(retry).toBeVisible();
+    const currentRoutes = page.waitForResponse(
+      `**/data/routes/${nextRevision}/events.json`
+    );
+    await retry.click();
+    await currentRoutes;
+    await expect(page.getByText(newRace.name, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(raceActivity.name, { exact: true })
+    ).toHaveCount(0);
+    await expect(retry).toBeHidden();
+  });
+
+  test('allows keyboard navigation across heatmap dates', async ({ page }) => {
+    await page.goto('/heatmap');
+    const first = page.locator('[data-heat-key][tabindex="0"]').first();
+    await first.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('[data-heat-key]:focus')).toHaveAttribute(
+      'data-heat-key',
+      '2026-01-08'
+    );
+    await expect(page.locator('[data-heat-key][tabindex="0"]')).toHaveCount(1);
+  });
   test('events modal opens and closes with Escape', async ({ page }) => {
     await useEventFixture(page);
     await page.goto('/events');
 
     const firstEvent = page.locator('[data-event-id]').first();
     await expect(firstEvent).toBeVisible();
+    await expect(firstEvent.locator('small')).toHaveText(
+      raceActivity.elapsed_time
+    );
     await firstEvent.focus();
     await firstEvent.press('Enter');
 
@@ -175,6 +295,9 @@ test.describe('app smoke', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toBeFocused();
     await expect(dialog.locator('dt')).toHaveCount(6);
+    await expect(dialog.getByText('Time:', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(raceActivity.elapsed_time)).toBeVisible();
+    await expect(dialog.getByText('×', { exact: true })).toHaveCount(0);
     await expect(dialog.getByText('Temperature:')).toBeVisible();
     await expect(dialog.getByText('Elevation:')).toBeVisible();
     await expect(dialog.getByText('Avg. HR:')).toBeVisible();
@@ -222,7 +345,7 @@ test.describe('app smoke', () => {
   }) => {
     const routeRequests: string[] = [];
     page.on('request', (request) => {
-      if (request.url().includes('/src/static/activity_routes.json')) {
+      if (/\/data\/routes\/[^/]+\/\d{4}\.json/.test(request.url())) {
         routeRequests.push(request.url());
       }
     });

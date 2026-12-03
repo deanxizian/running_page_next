@@ -8,16 +8,16 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import polyline
-from generator import (
-    Generator,
+from generator import Generator, is_public_run
+from generator.db import Activity, update_or_create_activity
+from generator.location import LocationResolver
+from generator.privacy import (
     _haversine,
     public_location_for,
     sanitize_activity_for_public,
     trim_route_for_public,
 )
-from generator import db as generator_db
-from generator.db import Activity
-from strava_sync import write_private_text
+from strava_sync import persist_token, write_private_text
 from stravalib.model import SummaryActivity
 
 
@@ -33,6 +33,8 @@ def strava_activity(
     return SummaryActivity.model_validate(
         {
             "id": run_id,
+            "visibility": "everyone",
+            "private": False,
             "athlete": {"id": 79546855, "id_str": "79546855"},
             "name": f"Run {run_id}",
             "distance": 10_000,
@@ -69,6 +71,7 @@ def cached_activity(run_id, activity_type="Run", summary_polyline=""):
         moving_time=timedelta(minutes=30),
         elapsed_time=timedelta(minutes=30),
         type=activity_type,
+        visibility="everyone",
         workout_type=None,
         start_date=f"2026-07-{run_id:02d} 00:00:00",
         start_date_local=f"2026-07-{run_id:02d} 08:00:00",
@@ -176,7 +179,6 @@ class SyncTests(unittest.TestCase):
     def test_successful_full_sync_reconciles_stale_runs(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             generator = Generator(os.path.join(temporary_directory, "data.db"))
-            generator.only_run = True
             generator.session.add_all(
                 [
                     cached_activity(1),
@@ -197,7 +199,6 @@ class SyncTests(unittest.TestCase):
             persisted_tokens = []
 
             latest_token = generator.sync(
-                force=True,
                 on_token_refreshed=persisted_tokens.append,
             )
             remaining_ids = {
@@ -206,7 +207,7 @@ class SyncTests(unittest.TestCase):
 
             self.assertEqual(latest_token, "rotated")
             self.assertEqual(persisted_tokens, ["rotated"])
-            self.assertEqual(remaining_ids, {2, 3, 4})
+            self.assertEqual(remaining_ids, {2, 4})
             self.assertEqual(generator.session.get(Activity, 4).average_heartrate, 150)
             self.assertEqual(generator.session.get(Activity, 4).workout_type, 1)
             self.assertEqual(
@@ -226,10 +227,9 @@ class SyncTests(unittest.TestCase):
             for private_cache_field in ("type", "start_date", "streak", "subtype"):
                 self.assertNotIn(private_cache_field, exported_race)
 
-    def test_incremental_sync_does_not_reconcile_cached_runs(self):
+    def test_every_sync_reconciles_cached_runs(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             generator = Generator(os.path.join(temporary_directory, "data.db"))
-            generator.only_run = True
             generator.session.add_all([cached_activity(1), cached_activity(2)])
             generator.session.commit()
             client = configure_mock_strava(generator)
@@ -239,12 +239,12 @@ class SyncTests(unittest.TestCase):
             }
             client.get_activities.return_value = [strava_activity(2)]
 
-            generator.sync(force=False)
+            generator.sync()
 
             remaining_ids = {
                 activity.run_id for activity in generator.session.query(Activity)
             }
-            self.assertEqual(remaining_ids, {1, 2})
+            self.assertEqual(remaining_ids, {2})
 
     def test_existing_cache_gets_new_activity_columns(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -311,13 +311,14 @@ class SyncTests(unittest.TestCase):
             generator.session.add(race)
             generator.session.commit()
 
-            generator_db.update_or_create_activity(
+            update_or_create_activity(
                 generator.session,
                 strava_activity(
                     1,
                     workout_type=1,
                     summary_polyline=new_route,
                 ),
+                generator.locations,
             )
 
             self.assertIsNone(race.weather_temperature)
@@ -334,7 +335,6 @@ class SyncTests(unittest.TestCase):
     def test_sync_failure_rolls_back_updates_and_skips_reconciliation(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             generator = Generator(os.path.join(temporary_directory, "data.db"))
-            generator.only_run = True
             generator.session.add(cached_activity(1))
             generator.session.commit()
             client = configure_mock_strava(generator)
@@ -350,7 +350,6 @@ class SyncTests(unittest.TestCase):
 
             with self.assertRaises(TypeError):
                 generator.sync(
-                    force=True,
                     on_token_refreshed=persisted_tokens.append,
                 )
 
@@ -360,95 +359,75 @@ class SyncTests(unittest.TestCase):
             self.assertEqual(persisted_tokens, ["rotated"])
             self.assertEqual(remaining_ids, {1})
 
-    def test_reverse_geocode_results_are_cached_without_changing_delay(self):
+    def test_geocoding_reuses_coarse_location_and_limits_requests(self):
         run = SimpleNamespace(
-            location_country="",
-            start_latlng=SimpleNamespace(lat=31.2, lon=121.5),
+            location_country="China", start_latlng=SimpleNamespace(lat=1, lon=2)
         )
         reverse = MagicMock(return_value="上海市, 中国")
-
-        with (
-            patch.object(generator_db.g, "reverse", reverse),
-            patch.object(generator_db.time, "sleep") as sleep,
-        ):
-            generator_db.reset_geocode_state()
-            first = generator_db.resolve_location_country(run)
-            second = generator_db.resolve_location_country(run)
-
-        self.assertEqual(first, "上海市, 中国")
-        self.assertEqual(second, first)
+        sleep = MagicMock()
+        resolver = LocationResolver(reverse=reverse, sleep=sleep, clock=lambda: 100)
+        self.assertEqual(resolver.resolve(run), "上海市, 中国")
+        self.assertEqual(resolver.resolve(run), "上海市, 中国")
+        self.assertEqual(
+            resolver.resolve(run, "徐汇区, 上海市, 中国"), "徐汇区, 上海市, 中国"
+        )
         reverse.assert_called_once()
-        sleep.assert_called_once_with(1)
+        run.start_latlng.lat = 3
+        resolver.resolve(run)
+        sleep.assert_called_once_with(15)
 
-    def test_reverse_geocode_failures_are_cached_and_stop_further_requests(self):
-        first_run = SimpleNamespace(
-            location_country="China",
-            start_latlng=SimpleNamespace(lat=31.2, lon=121.5),
-        )
-        second_run = SimpleNamespace(
-            location_country="China",
-            start_latlng=SimpleNamespace(lat=22.5, lon=114.0),
-        )
-        reverse = MagicMock(side_effect=RuntimeError("service unavailable"))
-
-        with (
-            patch.object(generator_db.g, "reverse", reverse),
-            patch.object(generator_db.time, "sleep") as sleep,
-        ):
-            generator_db.reset_geocode_state()
-            first = generator_db.resolve_location_country(first_run)
-            repeated = generator_db.resolve_location_country(first_run)
-            second = generator_db.resolve_location_country(second_run)
-
-        self.assertEqual(first, "China")
-        self.assertEqual(repeated, "China")
-        self.assertEqual(second, "China")
-        self.assertEqual(reverse.call_count, 2)
-        self.assertEqual(sleep.call_count, 2)
-
-    def test_forced_location_refresh_replaces_or_preserves_cached_detail(self):
+    def test_geocoding_failures_do_not_expose_coordinates_or_disable_other_instances(
+        self,
+    ):
         run = SimpleNamespace(
-            location_country="",
-            start_latlng=SimpleNamespace(lat=31.2, lon=121.5),
+            location_country="China", start_latlng=SimpleNamespace(lat=1.2345, lon=2)
         )
+        reverse = MagicMock(side_effect=RuntimeError("1.2345"))
+        resolver = LocationResolver(reverse=reverse, sleep=lambda _: None)
+        with self.assertLogs("generator.location", level="WARNING") as logs:
+            self.assertEqual(resolver.resolve(run), "China")
+            self.assertEqual(resolver.resolve(run), "China")
+        self.assertNotIn("1.2345", str(logs.output))
+        self.assertEqual(reverse.call_count, 2)
+        other = LocationResolver(reverse=lambda *args, **kwargs: "上海市, 中国")
+        self.assertEqual(other.resolve(run), "上海市, 中国")
 
-        with (
-            patch.object(
-                generator_db.g,
-                "reverse",
-                return_value="松江区, 上海市, 中国",
-            ) as reverse,
-            patch.object(generator_db.time, "sleep"),
-        ):
-            generator_db.reset_geocode_state()
-            refreshed = generator_db.resolve_location_country(
-                run,
-                "徐汇区, 上海市, 中国",
-                force_refresh=True,
+    def test_requires_explicit_public_visibility_and_running_type(self):
+        run = strava_activity(1)
+        self.assertTrue(is_public_run(run))
+        for visibility in (None, "followers_only", "only_me", "unexpected"):
+            self.assertFalse(
+                is_public_run(run.model_copy(update={"visibility": visibility}))
             )
+        self.assertFalse(is_public_run(run.model_copy(update={"private": True})))
+        self.assertFalse(is_public_run(run.model_copy(update={"type": "Ride"})))
 
-        self.assertEqual(refreshed, "松江区, 上海市, 中国")
-        reverse.assert_called_once()
+    def test_inconsistent_empty_listing_preserves_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            generator = Generator(os.path.join(directory, "data.db"))
+            generator.session.add(cached_activity(1))
+            generator.session.commit()
+            client = configure_mock_strava(generator)
+            client.get_activities.side_effect = [[], [strava_activity(1)]]
+            with self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+                generator.sync()
+            self.assertIsNotNone(generator.session.get(Activity, 1))
+            client.get_activities.side_effect = [[], []]
+            generator.sync()
+            self.assertEqual(generator.load(), [])
 
+    def test_unchanged_token_is_never_written_back_to_github(self):
         with (
-            patch.object(
-                generator_db.g,
-                "reverse",
-                side_effect=RuntimeError("service unavailable"),
-            ),
-            patch.object(generator_db.time, "sleep"),
+            tempfile.TemporaryDirectory() as directory,
+            patch("strava_sync.subprocess.run") as gh,
         ):
-            generator_db.reset_geocode_state()
-            preserved = generator_db.resolve_location_country(
-                SimpleNamespace(
-                    location_country="China",
-                    start_latlng=SimpleNamespace(lat=31.2, lon=121.5),
-                ),
-                "徐汇区, 上海市, 中国",
-                force_refresh=True,
-            )
-
-        self.assertEqual(preserved, "徐汇区, 上海市, 中国")
+            output = os.path.join(directory, "token")
+            persist_token(output, "prior", "prior", "owner/project")
+            gh.assert_not_called()
+            gh.return_value.returncode = 0
+            persist_token(output, "prior", "new-value", "owner/project")
+            self.assertEqual(gh.call_args.kwargs["input"], "new-value")
+            self.assertNotIn("new-value", gh.call_args.args[0])
 
     def test_rotated_token_file_is_owner_only(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
