@@ -1,15 +1,14 @@
 import { useMemo } from 'react';
-import { useDashboardData } from '@/app/DashboardLayout';
+import { useDashboardData, useDashboardRoutes } from '@/app/DashboardLayout';
 import { attachActivityRoutes } from '@/entities/activity/data/activityRoutes';
-import { useRoutes } from '@/entities/activity/hooks/useActivities';
 import EventList from './components/EventList';
 import EventModal from './components/EventModal';
 import { useEventsPage } from './model/useEventsPage';
 import sharedStyles from '@/shared/ui/dashboard.module.css';
 import styles from '@/features/events/events.module.css';
 const EventsPage = () => {
-  const { activitySnapshot, revision } = useDashboardData();
-  const { value: eventRoutes, error, retry } = useRoutes(revision, ['events']);
+  const { activitySnapshot } = useDashboardData();
+  const { value: eventRoutes, error, retry } = useDashboardRoutes(['events']);
   const activitiesWithEventRoutes = useMemo(
     () =>
       attachActivityRoutes(

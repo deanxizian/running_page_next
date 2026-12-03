@@ -1,4 +1,4 @@
-import { useRoutes } from '@/entities/activity/hooks/useActivities';
+import { useDashboardRoutes } from '@/app/DashboardLayout';
 import { attachActivityRoutes } from '@/entities/activity/data/activityRoutes';
 import { useEffect, useMemo, useReducer } from 'react';
 import type { Activity } from '@/entities/activity/model/types';
@@ -28,7 +28,6 @@ import type { HomeDashboardViewModel } from './types';
 import { useTodayDateKey } from '@/shared/hooks/useTodayDateKey';
 
 type UseHomeDashboardParams = {
-  revision: string;
   years: string[];
   thisYear: string;
   sortedActivities: Activity[];
@@ -40,7 +39,6 @@ type UseHomeDashboardParams = {
 };
 
 const useHomeDashboard = ({
-  revision,
   years,
   thisYear,
   sortedActivities,
@@ -138,8 +136,7 @@ const useHomeDashboard = ({
     value: routes,
     error: routeError,
     retry: retryRoutes,
-  } = useRoutes(
-    revision,
+  } = useDashboardRoutes(
     [...mapYears, state.calendarMonth.slice(0, 4)].filter((year) =>
       years.includes(year)
     )

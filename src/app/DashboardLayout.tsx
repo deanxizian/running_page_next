@@ -1,5 +1,7 @@
 import { Outlet, useOutletContext } from 'react-router';
-import useActivities from '@/entities/activity/hooks/useActivities';
+import useActivities, {
+  useRoutes,
+} from '@/entities/activity/hooks/useActivities';
 import type { ActivitySnapshot } from '@/entities/activity/hooks/useActivities';
 import { PageShell } from '@/shared/ui/dashboard';
 import styles from '@/shared/ui/dashboard.module.css';
@@ -7,6 +9,7 @@ import styles from '@/shared/ui/dashboard.module.css';
 type DashboardOutletContext = {
   activitySnapshot: ActivitySnapshot;
   revision: string;
+  refreshManifest: () => void;
 };
 
 const DashboardLayout = () => {
@@ -19,6 +22,7 @@ const DashboardLayout = () => {
           context={{
             activitySnapshot: value.snapshot,
             revision: value.revision,
+            refreshManifest: retry,
           }}
         />
       ) : (
@@ -40,5 +44,9 @@ const DashboardLayout = () => {
 };
 
 const useDashboardData = () => useOutletContext<DashboardOutletContext>();
-export { useDashboardData };
+const useDashboardRoutes = (shards: string[]) => {
+  const { revision, refreshManifest } = useDashboardData();
+  return useRoutes(revision, shards, refreshManifest);
+};
+export { useDashboardData, useDashboardRoutes };
 export default DashboardLayout;

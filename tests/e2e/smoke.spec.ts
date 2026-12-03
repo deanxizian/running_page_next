@@ -42,7 +42,8 @@ const raceRoute = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
 const revision = 'a'.repeat(64);
 const useEventFixture = async (
   page: Page,
-  activities: Array<Record<string, unknown>> = [raceActivity]
+  activities: Array<Record<string, unknown>> = [raceActivity],
+  snapshotRevision = revision
 ) => {
   const routes = activities.some(
     (activity) => activity.run_id === raceActivity.run_id
@@ -53,7 +54,7 @@ const useEventFixture = async (
     route.fulfill({
       json: {
         activities,
-        revision,
+        revision: snapshotRevision,
         checked_at: '2026-12-01T12:00:00Z',
         changed_at: '2026-12-01T12:00:00Z',
       },
@@ -235,6 +236,38 @@ test.describe('app smoke', () => {
     await expect(retry).toBeHidden();
     await expect(page.locator('#map-panel canvas')).toBeVisible();
   });
+  test('recovers withdrawn activities and routes after a new publication', async ({
+    page,
+  }) => {
+    await page.goto('/heatmap');
+    await expect(page.locator('[data-heat-key]').first()).toBeVisible();
+
+    const nextRevision = 'b'.repeat(64);
+    const newRace = {
+      ...raceActivity,
+      run_id: 990004,
+      name: 'New public race',
+    };
+    await useEventFixture(page, [newRace], nextRevision);
+    await page.route(`**/data/routes/${revision}/events.json`, (route) =>
+      route.fulfill({ status: 404 })
+    );
+
+    await page.getByRole('link', { name: '赛事记录' }).click();
+    const retry = page.getByRole('button', { name: '重试路线' });
+    await expect(retry).toBeVisible();
+    const currentRoutes = page.waitForResponse(
+      `**/data/routes/${nextRevision}/events.json`
+    );
+    await retry.click();
+    await currentRoutes;
+    await expect(page.getByText(newRace.name, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(raceActivity.name, { exact: true })
+    ).toHaveCount(0);
+    await expect(retry).toBeHidden();
+  });
+
   test('allows keyboard navigation across heatmap dates', async ({ page }) => {
     await page.goto('/heatmap');
     const first = page.locator('[data-heat-key][tabindex="0"]').first();

@@ -76,8 +76,16 @@ jobs:
         env:
           CACHE_PASSWORD: ${{ secrets.STRAVA_CLIENT_SECRET }}
         run: |
+          umask 077
           if [[ -s run_page/data.db.enc ]]; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -in run_page/data.db.enc -out run_page/data.db -pass env:CACHE_PASSWORD
+            restored="$RUNNER_TEMP/restored-enrichment.db"
+            if openssl enc -d -aes-256-cbc -pbkdf2 -in run_page/data.db.enc -out "$restored" -pass env:CACHE_PASSWORD &&
+                [[ "$(sqlite3 -readonly "$restored" 'PRAGMA quick_check')" == ok ]]; then
+              mv "$restored" run_page/data.db
+            else
+              rm -f "$restored"
+              echo "::warning::Enrichment cache could not be restored. Rebuilding it from public activities."
+            fi
           fi
 
       - uses: pnpm/action-setup@v6
@@ -149,12 +157,13 @@ jobs:
       - name: Expire superseded data and Pages artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          LATEST: strava-enrichment-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
+          latest=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --key strava-enrichment- \
+            --sort created_at --order desc --limit 1 --json id --jq '.[0].id // empty')
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
-            --jq '.actions_caches[] | select((.key | startswith("strava-data-")) or (.key | startswith("strava-enrichment-"))) | [.id,.key] | @tsv' > "$RUNNER_TEMP/cache-list"
-          while read -r id key; do
-            if [[ "$key" != "$LATEST" ]]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"; fi
+            --jq '.actions_caches[] | select((.key | startswith("strava-data-")) or (.key | startswith("strava-enrichment-"))) | .id' > "$RUNNER_TEMP/cache-list"
+          while read -r id; do
+            if [[ "$id" != "$latest" ]]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"; fi
           done < "$RUNNER_TEMP/cache-list"
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
             --jq '.artifacts[] | select(.name == "github-pages" or .name == "strava-sync-data-db") | .id' > "$RUNNER_TEMP/artifacts"
