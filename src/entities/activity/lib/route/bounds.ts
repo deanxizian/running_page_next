@@ -6,6 +6,11 @@ const MAP_FIT_MARGIN_RATIO = 0.14;
 const MAP_FIT_MIN_MARGIN = 0.0025;
 const MAP_FIT_PADDING = 155;
 const MAP_TARGET_ZOOM_PULLBACK = 0.14;
+const HOME_ROUTE_SCALE = 0.9;
+
+// A change of one zoom level doubles the projected length of a route.
+const homeRouteZoom = (zoom: number) =>
+  Math.max(1, zoom + Math.log2(HOME_ROUTE_SCALE));
 
 type FocusedRouteBounds = {
   runId: number;
@@ -113,7 +118,7 @@ const getBoundsForRuns = (runs: Activity[]): IViewState => {
     return {
       longitude: focused.firstPoint[0],
       latitude: focused.firstPoint[1],
-      zoom: 8.7,
+      zoom: homeRouteZoom(8.7),
     };
   }
 
@@ -154,8 +159,7 @@ const getBoundsForRuns = (runs: Activity[]): IViewState => {
   return {
     longitude: viewState.longitude,
     latitude: viewState.latitude,
-    zoom: Math.max(
-      1,
+    zoom: homeRouteZoom(
       Math.min(
         viewState.zoom - MAP_TARGET_ZOOM_PULLBACK,
         runs.length > 1 ? 15 : 16

@@ -48,9 +48,9 @@ const EventModal = ({
     },
     {
       label: 'Time:',
-      value: formatDuration(
-        convertMovingTime2Sec(vm.selectedEvent.moving_time)
-      ),
+      value: vm.selectedEvent.elapsed_time
+        ? formatDuration(convertMovingTime2Sec(vm.selectedEvent.elapsed_time))
+        : '—',
       primary: true,
     },
     {

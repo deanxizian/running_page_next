@@ -17,15 +17,25 @@ const HomeMapPanel = ({
   provinces: string[];
 }) => (
   <section id={id} className={`${styles.panel} ${styles.mapPanel}`}>
-    <RunMap
-      viewState={vm.viewState}
-      geoData={vm.selectedGeoData}
-      countries={countries}
-      provinces={provinces}
-      setViewState={vm.setMapViewState}
-      height={MAP_PANEL_HEIGHT}
-      onReady={vm.handleMapReady}
-    />
+    {vm.routeError && (
+      <div role="status">
+        跑步路线暂时无法加载。{' '}
+        <button type="button" onClick={vm.retryRoutes}>
+          重试路线
+        </button>
+      </div>
+    )}
+    {vm.viewState && (
+      <RunMap
+        viewState={vm.viewState}
+        geoData={vm.selectedGeoData}
+        countries={countries}
+        provinces={provinces}
+        setViewState={vm.setMapViewState}
+        height={MAP_PANEL_HEIGHT}
+        onReady={vm.handleMapReady}
+      />
+    )}
   </section>
 );
 

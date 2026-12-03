@@ -144,12 +144,10 @@ const metricsFor = (
 
 const eventSummaryFor = (
   currentYearRuns: Activity[],
-  sortedActivities: Activity[],
-  latestRun: Activity | null
+  sortedActivities: Activity[]
 ) => {
   const eventRuns = currentYearRuns.filter(isRaceEventRun);
-  const latestEvent =
-    eventRuns[0] ?? sortedActivities.find(isRaceEventRun) ?? latestRun;
+  const latestEvent = eventRuns[0] ?? sortedActivities.find(isRaceEventRun);
 
   return {
     eventRuns,

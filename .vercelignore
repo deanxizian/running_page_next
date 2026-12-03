@@ -2,3 +2,7 @@ run_page/
 requirements.txt
 .github/
 AGENTS.md
+
+.local/
+public/data/
+tests/

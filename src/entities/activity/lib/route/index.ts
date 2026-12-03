@@ -6,5 +6,4 @@ export {
   getEventModalMapViewport,
   getEventModalViewState,
   getIntroViewState,
-  viewStatesNearlyEqual,
 } from './viewState';
