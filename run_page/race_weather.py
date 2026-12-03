@@ -162,6 +162,6 @@ def temperature_for_activity(activity, session=None):
         logger.warning(
             "Open-Meteo lookup failed for activity %s: %s",
             _activity_value(activity, "run_id"),
-            type(exc).__name__,
+            exc,
         )
         return None

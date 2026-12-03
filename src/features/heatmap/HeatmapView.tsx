@@ -1,9 +1,4 @@
-import {
-  PointerEvent as ReactPointerEvent,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react';
+import { PointerEvent as ReactPointerEvent, useCallback, useMemo } from 'react';
 import { getMondayFirstDayIndex } from '@/entities/activity/lib/date';
 import type { ActivityGroups } from '@/entities/activity/lib/group';
 import type { Activity } from '@/entities/activity/model/types';
@@ -27,8 +22,6 @@ const HeatmapView = ({
   sortedActivities: Activity[];
   activityGroups: ActivityGroups;
 }) => {
-  const [focusedDates, setFocusedDates] = useState<Record<string, string>>({});
-  const [keyboardDetail, setKeyboardDetail] = useState('');
   const totalStats = summarizeRuns(sortedActivities);
   const {
     previewedKey: previewedHeatmapKey,
@@ -137,81 +130,14 @@ const HeatmapView = ({
                   </div>
                 </div>
               </div>
-              {keyboardDetail.startsWith(yearHeatmap.year) && (
-                <output className={styles.keyboardDetail}>
-                  {keyboardDetail}
-                </output>
-              )}
               <div className={styles.heatmapWrap}>
                 <div
                   className={styles.yearHeatmap}
                   style={{ aspectRatio: `${yearHeatmap.weekCount} / 7` }}
                   onPointerMove={previewHeatmapCellAtPoint}
-                  role="group"
-                  aria-label={yearHeatmap.year + ' 年每日跑量'}
                 >
                   {yearHeatmap.cells.map((cell) => (
-                    <button
-                      type="button"
-                      onKeyDown={(event) => {
-                        const moves: Record<string, number> = {
-                          ArrowDown: 1,
-                          ArrowUp: -1,
-                          ArrowLeft: -7,
-                          ArrowRight: 7,
-                        };
-                        if (
-                          !(event.key in moves) &&
-                          event.key !== 'Home' &&
-                          event.key !== 'End'
-                        )
-                          return;
-                        const buttons = Array.from(
-                          event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
-                            'button[data-heat-key]'
-                          )
-                        );
-                        const index = buttons.indexOf(
-                          event.target as HTMLButtonElement
-                        );
-                        if (index < 0) return;
-                        event.preventDefault();
-                        const next =
-                          event.key === 'Home'
-                            ? 0
-                            : event.key === 'End'
-                              ? buttons.length - 1
-                              : index + moves[event.key];
-                        buttons[
-                          Math.max(0, Math.min(buttons.length - 1, next))
-                        ].focus();
-                      }}
-                      disabled={!cell.inYear}
-                      aria-hidden={!cell.inYear || undefined}
-                      tabIndex={
-                        cell.key ===
-                        (focusedDates[yearHeatmap.year] ??
-                          yearHeatmap.year + '-01-01')
-                          ? 0
-                          : -1
-                      }
-                      aria-label={
-                        cell.key +
-                        ' ' +
-                        cell.distance.toFixed(2) +
-                        ' ' +
-                        DIST_UNIT
-                      }
-                      onFocus={(event) => {
-                        setFocusedDates((current) => ({
-                          ...current,
-                          [yearHeatmap.year]: cell.key,
-                        }));
-                        setKeyboardDetail(
-                          event.currentTarget.getAttribute('aria-label') ?? ''
-                        );
-                      }}
-                      onBlur={() => setKeyboardDetail('')}
+                    <span
                       key={cell.key}
                       className={`${styles.heatCell} ${
                         !cell.inYear

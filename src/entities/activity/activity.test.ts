@@ -39,6 +39,7 @@ const activity = (overrides: Partial<Activity> = {}): Activity => {
     start_date_local: startDateLocal,
     ...dateFields,
     location_country: '',
+    summary_polyline: '',
     average_heartrate: null,
     elevation_gain: 0,
     average_speed: 2.777,

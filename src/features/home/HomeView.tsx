@@ -12,7 +12,6 @@ import { useHomeDashboard } from '@/features/home/model/useHomeDashboard';
 import styles from '@/shared/ui/dashboard.module.css';
 
 const HomeView = ({
-  revision,
   years,
   thisYear,
   sortedActivities,
@@ -23,7 +22,6 @@ const HomeView = ({
   countries,
   provinces,
 }: {
-  revision: string;
   years: string[];
   thisYear: string;
   sortedActivities: Activity[];
@@ -38,7 +36,6 @@ const HomeView = ({
   const openHeatmap = useCallback(() => navigate('/heatmap'), [navigate]);
   const openEvents = useCallback(() => navigate('/events'), [navigate]);
   const dashboard = useHomeDashboard({
-    revision,
     years,
     thisYear,
     sortedActivities,

@@ -5,8 +5,6 @@ export interface Activity {
   name: string;
   distance: number;
   moving_time: string;
-  elapsed_time?: string | null;
-  start_time_utc_ms?: number;
   workout_type: number | null;
   start_date_local: string;
   /**

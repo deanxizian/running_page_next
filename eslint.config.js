@@ -11,7 +11,7 @@ export default tseslint.config(
       'coverage/**',
       '.venv/**',
       'run_page/data.db',
-      'public/data/**',
+      'src/static/activities.json',
     ],
   },
   js.configs.recommended,

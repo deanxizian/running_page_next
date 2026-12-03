@@ -1,4 +1,3 @@
-import { addToGroup } from '@/entities/activity/lib/group';
 import type { Activity } from '@/entities/activity/model/types';
 import { convertMovingTime2Sec } from '@/entities/activity/lib/format';
 import {
@@ -15,7 +14,7 @@ const groupedEventsFor = (eventRuns: Activity[]): EventGroup[] => {
 
   eventRuns.forEach((run) => {
     const year = run.year_key;
-    addToGroup(groups, year, run);
+    groups.set(year, [...(groups.get(year) ?? []), run]);
   });
 
   return [...groups.entries()].sort(([a], [b]) => Number(b) - Number(a));
@@ -29,7 +28,7 @@ const eventPbLabelsFor = (eventRuns: Activity[]) => {
 
   eventRuns.forEach((run) => {
     const category = getRacePbCategory(run);
-    const seconds = convertMovingTime2Sec(run.elapsed_time ?? '');
+    const seconds = convertMovingTime2Sec(run.moving_time);
 
     if (!category || seconds <= 0) {
       return;

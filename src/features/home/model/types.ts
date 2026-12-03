@@ -47,8 +47,6 @@ export type EventSummaryViewModel = {
 };
 
 export type HomeMapViewModel = {
-  routeError: boolean;
-  retryRoutes: () => void;
   viewState: IViewState;
   selectedGeoData: FeatureCollection<RPGeometry>;
   setMapViewState: (viewState: IViewState) => void;
@@ -66,7 +64,6 @@ export type ActivityLogViewModel = {
 };
 
 export type CalendarPanelViewModel = {
-  routes: Readonly<Record<string, string>>;
   calendarMonth: string;
   calendar: {
     cells: CalendarCellViewModel[];

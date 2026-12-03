@@ -40,21 +40,17 @@ src/app        Routes and layout
 src/entities   Activity domain logic
 src/features   Home, heatmap, and event pages
 src/shared     Shared UI, maps, config, and hooks
-src/static     Geographic assets
+src/static     Activity data and geographic assets
 run_page       Strava sync and data validation
 ```
 
 ## Data
 
 ```text
-Strava API → private sync database → validated public snapshot → GitHub Pages
+Strava API -> run_page/data.db -> public metadata and route JSON -> Vite build
 ```
 
-Each sync checks the complete Strava activity listing. A run enters the snapshot only when its visibility is explicitly `everyone` and its private flag allows publication. Removing a run, restricting it or changing its sport removes it from the next successful publication. A sharply smaller listing is fetched a second time before replacement.
-
-The site loads `data/activities.json` at runtime. Race routes and yearly route files are fetched separately. The status records the last successful upstream check and the most recent change to the public snapshot. Race PBs use elapsed time. Relative times use the UTC instant and calendar dates use the activity's local time.
-
-For local data, supply the three Strava client credentials through the environment and run `pnpm data:sync:strava`. Subsequent syncs read the latest token from the owner-only `.local/strava-refresh-token` file. The database and `public/data/` are ignored by Git. Browser tests supply synthetic activities.
+`run_page/data.db` is a local cache and is not committed. Public metadata, activity routes, and race routes are committed under `src/static` and should be treated as public data. GitHub Actions persists only an encrypted copy of the raw cache.
 
 ## Configuration
 
@@ -70,7 +66,7 @@ STRAVA_TOKEN_ROTATION_PAT
 Optional Repository Variables:
 
 ```text
-NOMINATIM_USER_AGENT       optional application contact for reverse geocoding
+NOMINATIM_USER_AGENT       defaults to running_page_next
 IGNORE_START_END_RANGE     defaults to 10 metres
 ```
 
@@ -78,6 +74,6 @@ Maps use the token-free MapCN stack with MapLibre GL and the CARTO dark-matter b
 
 ## Deployment
 
-- GitHub Pages publishes the app and the current validated snapshot from `.github/workflows/run_data_sync.yml`. The workflow runs on pushes to main, manually, and at 00:17 and 12:17 Asia/Shanghai. GitHub can delay scheduled starts.
-- Vercel builds the app shell and proxies `/data/` to the current Pages snapshot. Activity data stays out of the source history and Vercel build artifacts.
-- Actions keeps an encrypted cache of coarse locations and race-weather inputs for the next sync. After publication it deletes superseded caches and Pages artifacts. Local route exports trim both ends by the configured distance.
+- Vercel: build command `pnpm build`, output directory `dist`.
+- GitHub Pages: deployed by `.github/workflows/gh-pages.yml`.
+- Strava data: synced daily by `.github/workflows/run_data_sync.yml`; full sync on the first day of each month and incremental sync on other days.

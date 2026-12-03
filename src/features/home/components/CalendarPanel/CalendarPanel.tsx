@@ -66,7 +66,6 @@ const CalendarPanel = ({
         <CalendarCell
           key={`${cell.day ?? 'empty'}-${index}`}
           cell={cell}
-          routes={vm.routes}
           cellKey={cell.day ? `${vm.calendarMonth}-${cell.day}` : ''}
           selectedRun={vm.selectedRun}
           previewedCalendarKey={vm.previewedCalendarKey}

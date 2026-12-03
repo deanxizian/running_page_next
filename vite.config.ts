@@ -18,5 +18,20 @@ export default defineConfig({
   build: {
     manifest: true,
     outDir: './dist', // for user easy to use, vercel use default dir -> dist
+    rollupOptions: {
+      output: {
+        manualChunks: (id: string) => {
+          if (id.endsWith('/src/static/activities.json')) {
+            return 'activity-metadata';
+          }
+          if (id.endsWith('/src/static/activity_routes.json')) {
+            return 'activity-routes';
+          }
+          if (id.endsWith('/src/static/event_routes.json')) {
+            return 'event-routes';
+          }
+        },
+      },
+    },
   },
 });

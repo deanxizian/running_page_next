@@ -10,9 +10,7 @@ const useMapError = () => {
     setMapError(MAP_TILE_ERROR_MESSAGE);
   }, []);
 
-  const clearMapError = useCallback(() => setMapError(null), []);
   return {
-    clearMapError,
     mapError,
     reportMapError,
   };
