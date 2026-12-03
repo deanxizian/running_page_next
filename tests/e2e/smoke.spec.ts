@@ -96,6 +96,70 @@ test.describe('app smoke', () => {
     await expect(page.getByRole('heading', { name: '404' })).toBeVisible();
   });
 
+  test('keeps the first load quiet and shows the home modules when data arrives', async ({
+    page,
+  }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    await page.route('**/data/activities.json', async (route) => {
+      reads++;
+      await held;
+      await route.fallback();
+    });
+    const manifestRequest = page.waitForRequest('**/data/activities.json');
+    try {
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await manifestRequest;
+      await expect(page.getByRole('navigation')).toBeVisible();
+      await expect(page.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+      await expect(
+        page.getByText('正在加载公开活动', { exact: false })
+      ).toHaveCount(0);
+      await expect(page.locator('footer')).not.toBeInViewport();
+      await expect(
+        page.getByRole('cell', { name: raceActivity.name })
+      ).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(
+      page.getByText('Total Distance', { exact: true })
+    ).toBeVisible();
+    await expect(page.locator('#events')).toBeVisible();
+    await expect(page.locator('#activity-log')).toBeVisible();
+    await expect(page.locator('#map-panel')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Next month' })
+    ).toBeVisible();
+    await expect(
+      page.getByText('Monthly Distance', { exact: true })
+    ).toBeVisible();
+    await expect(page.getByRole('main')).not.toHaveAttribute(
+      'aria-busy',
+      'true'
+    );
+    expect(reads).toBe(1);
+  });
+
+  test('recovers from a failed first manifest request using the retry button', async ({
+    page,
+  }) => {
+    await page.route(
+      '**/data/activities.json',
+      (route) => route.fulfill({ status: 503 }),
+      { times: 1 }
+    );
+    await page.goto('/');
+    await expect(page.getByText('公开活动暂时无法加载。')).toBeVisible();
+    await page.getByRole('button', { name: '重试', exact: true }).click();
+    await expect(
+      page.getByRole('cell', { name: raceActivity.name })
+    ).toBeVisible();
+  });
+
   test('shows hours when the latest run was less than one day ago', async ({
     page,
   }) => {
@@ -158,7 +222,9 @@ test.describe('app smoke', () => {
     await expect(panel.locator('canvas')).toBeVisible();
   });
 
-  test('shows the full race name on the mobile homepage', async ({ page }) => {
+  test('shows the full mobile Event title and truncates long Activity Log names', async ({
+    page,
+  }) => {
     const name = '城市滨河公园半程马拉松';
     await page.setViewportSize({ width: 390, height: 844 });
     await useEventFixture(page, [{ ...raceActivity, name }]);
@@ -166,19 +232,23 @@ test.describe('app smoke', () => {
     await page.getByText(name, { exact: true }).first().waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
-    for (const section of ['#events', '#activity-log']) {
-      const title = page.locator(section).getByText(name, { exact: true });
-      await expect(title).toBeVisible();
-      const fitsOnOneLine = await title.evaluate((element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return (
-          element.scrollWidth <= element.clientWidth &&
-          range.getClientRects().length === 1
-        );
-      });
-      expect(fitsOnOneLine).toBe(true);
-    }
+    const eventTitle = page.locator('#events').getByText(name, { exact: true });
+    const fitsOnOneLine = await eventTitle.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return (
+        element.scrollWidth <= element.clientWidth &&
+        range.getClientRects().length === 1
+      );
+    });
+    expect(fitsOnOneLine).toBe(true);
+
+    const logName = page.getByRole('cell', { name, exact: true });
+    await expect(logName).toHaveCSS('white-space', 'nowrap');
+    await expect(logName).toHaveCSS('text-overflow', 'ellipsis');
+    expect(
+      await logName.evaluate((cell) => cell.scrollWidth > cell.clientWidth)
+    ).toBe(true);
   });
 
   test('reuses the map canvas when navigating away and back', async ({

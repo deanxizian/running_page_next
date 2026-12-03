@@ -1,14 +1,15 @@
 import { createBrowserRouter } from 'react-router';
+import DashboardLayout, {
+  DashboardPending,
+  loadDashboard,
+} from './DashboardLayout';
 
 export const router = createBrowserRouter(
   [
     {
-      HydrateFallback: () => null,
-      lazy: async () => {
-        const { default: DashboardLayout } =
-          await import('@/app/DashboardLayout');
-        return { Component: DashboardLayout };
-      },
+      Component: DashboardLayout,
+      HydrateFallback: DashboardPending,
+      loader: loadDashboard,
       children: [
         {
           index: true,
