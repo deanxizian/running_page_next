@@ -17,18 +17,22 @@ const EventsPage = () => {
       ),
     [activitySnapshot.sortedActivities, eventRoutes]
   );
-  const eventsPage = useEventsPage(activitiesWithEventRoutes);
+  const eventsPage = useEventsPage(
+    activitiesWithEventRoutes,
+    eventRoutes !== undefined
+  );
+  const routeError = error ? (
+    <div role="status">
+      赛事路线暂时无法加载。{' '}
+      <button type="button" onClick={retry}>
+        重试路线
+      </button>
+    </div>
+  ) : null;
 
   return (
     <main className={`${sharedStyles.main} ${styles.eventsMain}`}>
-      {error && (
-        <div role="status">
-          赛事路线暂时无法加载。{' '}
-          <button type="button" onClick={retry}>
-            重试路线
-          </button>
-        </div>
-      )}
+      {!eventsPage.eventModal && routeError}
       <EventList
         eventPbLabels={eventsPage.eventList.eventPbLabels}
         groupedEvents={eventsPage.eventList.groupedEvents}
@@ -40,6 +44,7 @@ const EventsPage = () => {
       {eventsPage.eventModal && (
         <EventModal
           vm={eventsPage.eventModal}
+          routeError={routeError}
           countries={activitySnapshot.countries}
           provinces={activitySnapshot.provinces}
           onClose={eventsPage.actions.closeEventModal}

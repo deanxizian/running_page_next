@@ -2,9 +2,7 @@ import type {
   ButtonHTMLAttributes,
   PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { Activity, IViewState } from '@/entities/activity/model/types';
-import type { FeatureCollection } from '@/types/geojson';
-import type { RPGeometry } from '@/static/run_countries';
+import type { Activity } from '@/entities/activity/model/types';
 import type { HomeSlideDirection } from './homeReducer';
 
 type TouchRevealHandlers = ButtonHTMLAttributes<HTMLButtonElement>;
@@ -49,10 +47,8 @@ export type EventSummaryViewModel = {
 export type HomeMapViewModel = {
   routeError: boolean;
   retryRoutes: () => void;
-  viewState: IViewState | undefined;
-  selectedGeoData: FeatureCollection<RPGeometry>;
-  setMapViewState: (viewState: IViewState) => void;
-  handleMapReady: () => void;
+  runs: Activity[] | undefined;
+  selectedRun: Activity | null;
 };
 
 export type ActivityLogViewModel = {

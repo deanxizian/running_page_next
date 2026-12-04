@@ -1,44 +1,93 @@
-import { Component, lazy, Suspense } from 'react';
+import { Component } from 'react';
 import type { RunMapProps } from './RunMap';
 import { MapErrorOverlay } from './components/MapErrorOverlay';
 import { DEFAULT_MAP_HEIGHT } from './lib/bounds';
 
-const importRunMap = () => import('./RunMap');
-const loadMap = () => lazy(importRunMap);
-const InitialMap = loadMap();
+type MapRenderer = typeof import('./RunMap').default;
+type LazyMapProps = Omit<RunMapProps, 'viewState'> & {
+  viewState: RunMapProps['viewState'] | undefined;
+};
+type LazyMapState = { Map?: MapRenderer; failed: boolean };
 
-export function preloadRunMap() {
-  // A failed preload is handled by the boundary when the map mounts.
-  void importRunMap().catch(() => undefined);
+let cachedMap: MapRenderer | undefined;
+let mapImport: Promise<MapRenderer> | undefined;
+
+function loadRunMap() {
+  mapImport ??= import('./RunMap').then(
+    ({ default: Map }) => {
+      cachedMap = Map;
+      return Map;
+    },
+    (error: unknown) => {
+      mapImport = undefined;
+      throw error;
+    }
+  );
+  return mapImport;
 }
 
-class LazyRunMap extends Component<RunMapProps> {
-  state = { failed: false, Map: InitialMap };
+export function preloadRunMap() {
+  // A mounted map handles import failures and offers a retry.
+  void loadRunMap().catch(() => undefined);
+}
+
+class LazyRunMap extends Component<LazyMapProps, LazyMapState> {
+  state: LazyMapState = { Map: cachedMap, failed: false };
+  private mounted = false;
+
+  componentDidMount() {
+    this.mounted = true;
+    if (!this.state.Map) this.load();
+  }
+
+  componentWillUnmount() {
+    this.mounted = false;
+  }
+
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
+  private load = () => {
+    void loadRunMap().then(
+      (Map) => {
+        if (this.mounted) this.setState({ Map });
+      },
+      () => {
+        if (this.mounted) this.setState({ failed: true });
+      }
+    );
+  };
+
+  private retry = () => {
+    this.setState({ failed: false, Map: undefined }, this.load);
+  };
+
   render() {
     const { Map, failed } = this.state;
-    const style = {
-      position: 'relative' as const,
-      width: '100%',
-      height: this.props.height ?? DEFAULT_MAP_HEIGHT,
-    };
-    if (failed)
-      return (
-        <div style={style}>
+    const { viewState } = this.props;
+    if (!failed && Map && viewState) {
+      return <Map {...this.props} viewState={viewState} />;
+    }
+
+    return (
+      <div
+        aria-hidden={failed ? undefined : true}
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: this.props.height ?? DEFAULT_MAP_HEIGHT,
+        }}
+      >
+        {failed && (
           <MapErrorOverlay
             message="地图组件暂时无法加载。"
-            onRetry={() => this.setState({ failed: false, Map: loadMap() })}
+            onRetry={this.retry}
           />
-        </div>
-      );
-    return (
-      <Suspense fallback={<div aria-hidden="true" style={style} />}>
-        <Map {...this.props} />
-      </Suspense>
+        )}
+      </div>
     );
   }
 }
+
 export default LazyRunMap;

@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import ReactMap, { Layer, Source } from '@vis.gl/react-maplibre';
+import type { MapRef } from '@vis.gl/react-maplibre';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { IViewState } from '@/entities/activity/model/types';
@@ -11,8 +12,6 @@ import { MapErrorOverlay } from './components/MapErrorOverlay';
 import { useMapCamera } from './hooks/useMapCamera';
 import { useMapError } from './hooks/useMapError';
 import { useMapGeoData } from './hooks/useMapGeoData';
-import { useMapLifecycle } from './hooks/useMapLifecycle';
-import { useMapStyleSoftening } from './hooks/useMapStyleSoftening';
 import {
   countryFillPaint,
   provinceFillPaint,
@@ -52,23 +51,10 @@ const RunMap = ({
     geoData,
     isBigMap,
   });
-  const {
-    clearStyleRefresh,
-    finalizeBaseStyle,
-    isBaseStyleReady,
-    resetBaseStyleReadiness,
-    scheduleBaseStyleRefresh,
-  } = useMapStyleSoftening();
+  const mapRef = useRef<MapRef>(null);
   const [attempt, setAttempt] = useState(0);
+  const [loadedAttempt, setLoadedAttempt] = useState<number>();
   const { mapError, reportMapError, clearMapError } = useMapError();
-  const { handleMapLoad, mapRef, mapRefCallback } = useMapLifecycle({
-    clearStyleRefresh,
-    finalizeBaseStyle,
-    onReady,
-    reportMapError,
-    resetBaseStyleReadiness,
-    scheduleBaseStyleRefresh,
-  });
 
   useMapCamera({
     animateCamera,
@@ -121,14 +107,17 @@ const RunMap = ({
         initialViewState={viewState}
         style={mapStyle}
         mapStyle={getMapcnStyle()}
-        ref={mapRefCallback}
+        ref={mapRef}
         interactive={false}
         cooperativeGestures={false}
         attributionControl={false}
         reuseMaps={attempt === 0}
         validateStyle={false}
         renderWorldCopies={false}
-        onLoad={handleMapLoad}
+        onLoad={() => {
+          setLoadedAttempt(attempt);
+          onReady?.();
+        }}
       >
         <Source id="data" type="geojson" data={combinedGeoData}>
           <Layer
@@ -154,7 +143,7 @@ const RunMap = ({
       <div
         aria-hidden="true"
         className={`${styles.mapBaseShield} ${
-          isBaseStyleReady ? styles.mapBaseShieldHidden : ''
+          loadedAttempt === attempt ? styles.mapBaseShieldHidden : ''
         }`}
       />
       {mapError && (

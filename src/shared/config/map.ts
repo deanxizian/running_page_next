@@ -1,4 +1,5 @@
 import type { StyleSpecification } from 'maplibre-gl';
+import { softenBaseLayer } from '../map/layers/baseLayerStyle';
 import mapcnDarkStyle from './mapcn-dark-style.json';
 
 type MapLayer = StyleSpecification['layers'][number];
@@ -16,27 +17,27 @@ const CHINESE_LABEL_TEXT_FIELD = [
 const usesNameLabel = (textField: unknown) =>
   JSON.stringify(textField)?.includes('{name') ?? false;
 
-const localizeMapLabels = (style: StyleSpecification): StyleSpecification => ({
-  ...style,
-  layers: style.layers.map((layer) => {
-    if (
-      layer.type !== 'symbol' ||
-      !usesNameLabel(layer.layout?.['text-field'])
-    ) {
-      return layer;
-    }
+const localizeMapLabel = (layer: MapLayer): MapLayer => {
+  if (layer.type !== 'symbol' || !usesNameLabel(layer.layout?.['text-field'])) {
+    return layer;
+  }
 
-    return {
-      ...layer,
-      layout: {
-        ...layer.layout,
-        'text-field': CHINESE_LABEL_TEXT_FIELD,
-      },
-    };
-  }),
-});
+  return {
+    ...layer,
+    layout: {
+      ...layer.layout,
+      'text-field': CHINESE_LABEL_TEXT_FIELD,
+    },
+  };
+};
 
-const MAPCN_STYLE = localizeMapLabels(mapcnDarkStyle as StyleSpecification);
+const baseStyle = mapcnDarkStyle as StyleSpecification;
+const MAPCN_STYLE = {
+  ...baseStyle,
+  layers: baseStyle.layers.map((layer) =>
+    localizeMapLabel(softenBaseLayer(layer))
+  ),
+};
 const getMapcnStyle = () => MAPCN_STYLE;
 
 export { getMapcnStyle };

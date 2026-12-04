@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Activity } from '@/entities/activity/model/types';
 import { getRoutePath } from '@/entities/activity/lib/route';
 import styles from '@/features/events/events.module.css';
@@ -19,4 +20,4 @@ const EventRouteBackground = ({ run }: { run: Activity }) => {
   );
 };
 
-export default EventRouteBackground;
+export default memo(EventRouteBackground);
