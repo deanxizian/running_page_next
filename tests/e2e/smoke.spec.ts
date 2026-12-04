@@ -267,6 +267,7 @@ test.describe('app smoke', () => {
     await page.getByRole('link', { name: '首页' }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(canvas).toBeVisible();
+    await expect(page.locator('[class*="mapBaseShieldHidden"]')).toBeAttached();
 
     const reusedCanvas = await canvas.evaluate(
       (currentCanvas, previousCanvas) => currentCanvas === previousCanvas,
@@ -275,19 +276,61 @@ test.describe('app smoke', () => {
     expect(reusedCanvas).toBe(true);
   });
 
-  test('loads the event map only when opening a race', async ({ page }) => {
-    const modules: string[] = [];
+  test('loads the event renderer on open and waits for the race route before drawing', async ({
+    page,
+  }) => {
+    let releaseRoutes!: () => void;
+    const holdRoutes = new Promise<void>((resolve) => {
+      releaseRoutes = resolve;
+    });
+    await page.route('**/data/routes/*/events.json', async (route) => {
+      await holdRoutes;
+      await route.fallback();
+    });
+    let rendererRequested = false;
+    const rendererPath = '/src/shared/map/RunMap.tsx';
     page.on('request', (request) => {
-      if (request.url().includes('/src/shared/map/RunMap.tsx'))
-        modules.push(request.url());
+      if (request.url().includes(rendererPath)) rendererRequested = true;
     });
     await page.goto('/events');
     const card = page.locator('[data-event-id]').first();
-    await expect(card).toBeVisible();
-    expect(modules).toEqual([]);
-    await card.click();
-    await expect(page.getByRole('dialog').locator('canvas')).toBeVisible();
-    expect(modules.length).toBeGreaterThan(0);
+    const dialog = page.getByRole('dialog');
+    try {
+      await expect(card).toBeVisible();
+      expect(rendererRequested).toBe(false);
+      const renderer = page.waitForResponse((response) =>
+        response.url().includes(rendererPath)
+      );
+      await card.click();
+      await renderer;
+      await expect(dialog.getByText('Distance:')).toBeVisible();
+      await dialog.evaluate(async (element) => {
+        await Promise.all(
+          element.getAnimations().map((animation) => animation.finished)
+        );
+      });
+      await expect(dialog.locator('canvas')).toHaveCount(0);
+    } finally {
+      releaseRoutes();
+    }
+    await expect(dialog.locator('canvas')).toBeVisible();
+  });
+
+  test('can retry the race route from the open details', async ({ page }) => {
+    let fail = true;
+    await page.route('**/data/routes/*/events.json', (route) =>
+      fail ? route.fulfill({ status: 503 }) : route.fallback()
+    );
+    await page.goto('/events');
+    await page.locator('[data-event-id]').first().click();
+    const dialog = page.getByRole('dialog');
+    const retry = dialog.getByRole('button', { name: '重试路线' });
+    await expect(retry).toBeVisible();
+    await expect(dialog.locator('canvas')).toHaveCount(0);
+    fail = false;
+    await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(dialog.locator('canvas')).toBeVisible();
   });
 
   test('keeps the dashboard usable when a route shard fails and retries it locally', async ({

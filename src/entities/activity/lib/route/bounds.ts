@@ -6,11 +6,17 @@ const MAP_FIT_MARGIN_RATIO = 0.14;
 const MAP_FIT_MIN_MARGIN = 0.0025;
 const MAP_FIT_PADDING = 155;
 const MAP_TARGET_ZOOM_PULLBACK = 0.14;
-const HOME_ROUTE_SCALE = 0.9;
+const HOME_ROUTE_BASE_SCALE = 1.0513152;
+const NARROW_MAP_ROUTE_FRACTION = 0.75;
+
+export type HomeMapLayout = {
+  scale: number;
+  narrowViewport?: { width: number; height: number; weight: number };
+};
 
 // A change of one zoom level doubles the projected length of a route.
-const homeRouteZoom = (zoom: number) =>
-  Math.max(1, zoom + Math.log2(HOME_ROUTE_SCALE));
+const homeRouteZoom = (zoom: number, layoutScale: number) =>
+  Math.max(1, zoom + Math.log2(HOME_ROUTE_BASE_SCALE * layoutScale));
 
 type FocusedRouteBounds = {
   runId: number;
@@ -107,7 +113,10 @@ const getFocusedRouteBounds = (runs: Activity[]) => {
   };
 };
 
-const getBoundsForRuns = (runs: Activity[]): IViewState => {
+const getBoundsForRuns = (
+  runs: Activity[],
+  { scale, narrowViewport }: HomeMapLayout = { scale: 1 }
+): IViewState => {
   const focused = getFocusedRouteBounds(runs);
 
   if (!focused.bounds.length || !focused.firstPoint) {
@@ -118,7 +127,7 @@ const getBoundsForRuns = (runs: Activity[]): IViewState => {
     return {
       longitude: focused.firstPoint[0],
       latitude: focused.firstPoint[1],
-      zoom: homeRouteZoom(8.7),
+      zoom: homeRouteZoom(8.7, scale),
     };
   }
 
@@ -156,16 +165,34 @@ const getBoundsForRuns = (runs: Activity[]): IViewState => {
     height: 600,
   }).fitBounds(cornersLongLat, { padding: MAP_FIT_PADDING });
 
-  return {
+  const target = {
     longitude: viewState.longitude,
     latitude: viewState.latitude,
     zoom: homeRouteZoom(
       Math.min(
         viewState.zoom - MAP_TARGET_ZOOM_PULLBACK,
         runs.length > 1 ? 15 : 16
-      )
+      ),
+      scale
     ),
   };
+
+  if (narrowViewport) {
+    const { width, height, weight } = narrowViewport;
+    const viewport = new WebMercatorViewport({ ...target, width, height });
+    const [west, south] = viewport.project([bounds.minLng, bounds.minLat]);
+    const [east, north] = viewport.project([bounds.maxLng, bounds.maxLat]);
+    const halfWidth = Math.max(width / 2 - west, east - width / 2);
+    const halfHeight = Math.max(height / 2 - north, south - height / 2);
+    const fitScale = Math.min(
+      1,
+      (width * NARROW_MAP_ROUTE_FRACTION) / (2 * halfWidth),
+      (height * NARROW_MAP_ROUTE_FRACTION) / (2 * halfHeight)
+    );
+    target.zoom = Math.max(1, target.zoom + weight * Math.log2(fitScale));
+  }
+
+  return target;
 };
 
 export { getBoundsForRuns, getFocusedRouteBounds };

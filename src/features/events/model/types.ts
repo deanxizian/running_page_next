@@ -8,5 +8,5 @@ export type EventModalViewModel = {
   isClosing: boolean;
   selectedEvent: Activity;
   titleId: string;
-  viewState: IViewState;
+  viewState: IViewState | undefined;
 };

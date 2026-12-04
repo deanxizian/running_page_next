@@ -22,7 +22,6 @@ import {
 import { useCalendarRange } from './useCalendarRange';
 import { useHomeActions } from './useHomeActions';
 import { useHomeInteractions } from './useHomeInteractions';
-import { useRunMapFocus } from './useRunMapFocus';
 import { createHomeDashboardState, homeReducer } from './homeReducer';
 import type { HomeDashboardViewModel } from './types';
 import { useTodayDateKey } from '@/shared/hooks/useTodayDateKey';
@@ -150,7 +149,6 @@ const useHomeDashboard = ({
       ),
     [displayedActivities, routes, state.selectedRun]
   );
-  const mapFocus = useRunMapFocus(mapRuns, state.selectedRun);
   const calendar = useMemo(
     () => calendarFor(activityGroups, state.calendarMonth),
     [activityGroups, state.calendarMonth]
@@ -199,10 +197,8 @@ const useHomeDashboard = ({
     map: {
       routeError: Boolean(routeError),
       retryRoutes,
-      viewState: mapFocus.viewState,
-      selectedGeoData: mapFocus.selectedGeoData,
-      setMapViewState: mapFocus.setMapViewState,
-      handleMapReady: mapFocus.handleMapReady,
+      runs: mapRuns,
+      selectedRun: state.selectedRun,
     },
     log: {
       years,

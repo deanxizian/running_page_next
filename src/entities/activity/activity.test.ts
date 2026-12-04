@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WebMercatorViewport } from '@math.gl/web-mercator';
 import type { Activity } from './model/types';
 import { localStartFieldsFor } from './model/schema';
 import { parseActivities } from './data/parseActivities';
@@ -190,6 +191,52 @@ describe('activity route helpers', () => {
     });
   });
 
+  it.each([0.92, 1.04])(
+    'scales projected home routes by %s around the same center',
+    (scale) => {
+      const runs = [activity({ summary_polyline: '_ibE_seK?_ibE' })];
+      const base = getBoundsForRuns(runs);
+      const adjusted = getBoundsForRuns(runs, { scale });
+      expect(adjusted).toMatchObject({
+        longitude: base.longitude,
+        latitude: base.latitude,
+      });
+      expect(2 ** (adjusted.zoom! - base.zoom!)).toBeCloseTo(scale, 8);
+      expect(getBoundsForRuns([], { scale })).toEqual(getBoundsForRuns([]));
+    }
+  );
+
+  it.each(['_ibE_seK?_ibE', '_ibE_seK_ibE?'])(
+    'keeps an inset on the limiting axis of a narrow map for %s',
+    (polyline) => {
+      const runs = [activity({ summary_polyline: polyline })];
+      const size = { width: 286, height: 218 };
+      const base = getBoundsForRuns(runs, { scale: 0.92 });
+      const fit = (weight: number) =>
+        getBoundsForRuns(runs, {
+          scale: 0.92,
+          narrowViewport: { ...size, weight },
+        });
+      const target = fit(1);
+      const viewport = new WebMercatorViewport({ ...target, ...size });
+      const margins = pathForRun(runs[0]).flatMap((point) => {
+        const [x, y] = viewport.project(point);
+        return [
+          x / size.width,
+          1 - x / size.width,
+          y / size.height,
+          1 - y / size.height,
+        ];
+      });
+      expect(Math.min(...margins)).toBeCloseTo(0.125, 6);
+      expect(target).toMatchObject({
+        longitude: base.longitude,
+        latitude: base.latitude,
+      });
+      expect(fit(0.5).zoom).toBeCloseTo((base.zoom! + target.zoom!) / 2, 8);
+    }
+  );
+
   it('uses finite zero coordinates for duplicate-point fallback routes', () => {
     const run = activity({
       run_id: 100,
@@ -202,6 +249,10 @@ describe('activity route helpers', () => {
       [10, 0],
       [10, 0],
     ]);
+    expect(getBoundsForRuns([run]).zoom).toBeCloseTo(
+      8.7 + Math.log2(1.0513152),
+      6
+    );
   });
 
   it('filters empty route geometries from run GeoJSON', () => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import RunMap from '@/shared/map/LazyRunMap';
 import {
   DIST_UNIT,
@@ -25,12 +26,14 @@ const EventModal = ({
   countries,
   provinces,
   vm,
+  routeError,
   onClose,
   onIgnoreViewStateUpdate,
 }: {
   countries: string[];
   provinces: string[];
   vm: EventModalViewModel;
+  routeError: ReactNode;
   onClose: () => void;
   onIgnoreViewStateUpdate: () => void;
 }) => {
@@ -168,17 +171,19 @@ const EventModal = ({
             </div>
           ))}
         </dl>
-        <span className={styles.eventModalMap}>
-          <RunMap
-            viewState={vm.viewState}
-            geoData={vm.geoData}
-            countries={countries}
-            provinces={provinces}
-            setViewState={onIgnoreViewStateUpdate}
-            height={EVENT_MODAL_MAP_HEIGHT}
-            animateCamera={false}
-          />
-        </span>
+        <div className={styles.eventModalMap}>
+          {routeError ?? (
+            <RunMap
+              viewState={vm.viewState}
+              geoData={vm.geoData}
+              countries={countries}
+              provinces={provinces}
+              setViewState={onIgnoreViewStateUpdate}
+              height={EVENT_MODAL_MAP_HEIGHT}
+              animateCamera={false}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

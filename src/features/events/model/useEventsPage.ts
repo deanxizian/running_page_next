@@ -21,7 +21,7 @@ import {
   groupedEventsFor,
 } from './eventSelectors';
 
-const useEventsPage = (sortedActivities: Activity[]) => {
+const useEventsPage = (sortedActivities: Activity[], routesReady: boolean) => {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [eventModalMapViewport, setEventModalMapViewport] = useState(
     getEventModalMapViewport
@@ -49,8 +49,11 @@ const useEventsPage = (sortedActivities: Activity[]) => {
     [selectedEvent]
   );
   const modalViewState = useMemo(
-    () => getEventModalViewState(selectedEvent, eventModalMapViewport),
-    [eventModalMapViewport, selectedEvent]
+    () =>
+      routesReady && selectedEvent
+        ? getEventModalViewState(selectedEvent, eventModalMapViewport)
+        : undefined,
+    [eventModalMapViewport, routesReady, selectedEvent]
   );
   const ignoreModalViewStateUpdate = useCallback(() => undefined, []);
   const openEventModal = useCallback(
